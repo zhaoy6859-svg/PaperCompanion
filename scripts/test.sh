@@ -7,7 +7,14 @@ OUT="${TMPDIR:-/tmp}/pc-tests-$$"
 mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 
-SWIFT="swiftc -target arm64-apple-macos13.0"
+# Tests run on this machine, so they compile for its CPU. build.sh still ships arm64.
+case $(uname -m) in
+  arm64) TARGET=arm64-apple-macos13.0 ;;
+  x86_64) TARGET=x86_64-apple-macos13.0 ;;
+  *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+SDK=$(xcrun --sdk macosx --show-sdk-path)
+SWIFT="swiftc -target $TARGET -sdk $SDK"
 
 echo "▸ conversation memory and answer length"
 $SWIFT \

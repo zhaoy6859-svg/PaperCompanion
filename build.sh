@@ -10,8 +10,11 @@ BIN="build/PaperCompanion"
 mkdir -p build/mc "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
 echo "▸ compiling"
+# Always arm64. An Intel CI runner can cross-compile; the shipped app is not an Intel binary.
+SDK=$(xcrun --sdk macosx --show-sdk-path)
 swiftc -O \
   -target arm64-apple-macos13.0 \
+  -sdk "$SDK" \
   -module-cache-path build/mc \
   -framework WebKit -framework AppKit -framework Carbon -framework PDFKit -framework Security -framework ServiceManagement \
   Sources/*.swift \

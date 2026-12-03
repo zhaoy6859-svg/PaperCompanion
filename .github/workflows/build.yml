@@ -13,7 +13,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # The macos-15 arm64 pool has been cancelling jobs before a runner is
+    # assigned. macos-15-intel is a separate pool. build.sh still emits an
+    # arm64 app; the tests compile for the runner's own CPU so they can run.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
