@@ -1,30 +1,38 @@
-# Windows desktop · 2.4 preview
+# Windows desktop · 2.5.1 preview
 
-The existing `Sources/` macOS application is unchanged. This directory contains an Electron desktop port for Windows 10/11 x64, using the same companion artwork and local Markdown/KaTeX libraries.
+`Sources/` is the native macOS app. This directory is the Electron preview for Windows 10/11 x64. The published files are on the prerelease tag [`v2.5.1-windows-beta.1`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.5.1-windows-beta.1):
+
+- [PaperCompanion-2.5.1-windows-x64.exe](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe) (166,190,457 bytes)
+- [PaperCompanion-2.5.1-windows-x64.zip](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.zip) (211,711,645 bytes)
+- [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/SHA256SUMS.txt)
+
+That Release's title still says "Paper Companion 2.4 · Windows Preview". The installer filename and `package.json` `"version"` are 2.5.1. Use the filename.
 
 ## For users
 
-Download the Windows installer (`.exe`) or portable archive (`.zip`) from the repository's Windows preview release. Unzip the entire portable archive before running `PaperCompanion.exe`. No Node.js or Python installation is needed.
+Unzip the entire portable archive before running `PaperCompanion.exe`. No Node.js or Python installation is needed. The package is unsigned. SmartScreen may show an unknown publisher: More info → Run anyway, after the checksum matches.
 
-Import a PDF, choose your familiarity, and configure an OpenAI-compatible model in Settings. Translation is manual; importing a paper makes no model requests. Any target-language name can be entered. Enable page images only for a model that supports image input. DeepSeek's default text model leaves this option off.
+The download has no API key. Open 设置 and paste your own. The packaged build's default Base URL is `https://api.deepseek.com`. Keys are stored per origin (`scheme://host:port`) with Electron safeStorage (Windows DPAPI). Changing the Base URL does not send another origin's key. A public address with no saved key fails with `NO_KEY`; localhost / Ollama may stay keyless. A key encrypted for one Windows account cannot be copied to another account. Settings and paper histories live under `%APPDATA%/paper-companion-desktop/`. Text and optional page images are sent only to the endpoint you configured. Chat rendering has no CDN dependencies.
 
-The Windows distribution includes Tectonic 0.15.0 and a Noto CJK font. First PDF compilation downloads TeX packages over the internet; subsequent runs reuse Tectonic's cache. It may take several minutes. Reading/chat works without a TeX download. Keep the original PDF when verifying formulas; translation and layout reconstruction are not exact reproductions.
+Import a PDF, choose your familiarity, and ask. Importing a paper makes no model request. Translation starts from 精翻全文. Any target-language name can be entered. Enable page images only for a model that accepts images. DeepSeek's default text model leaves this option off.
 
-Windows API keys are encrypted using Electron safeStorage (Windows DPAPI). Settings and paper histories live under `%APPDATA%/paper-companion-desktop/` (the runtime's Electron userData directory). A key encrypted for one Windows account cannot be copied to another account; enter it again there. Text and optional page images are sent only to the configured model endpoint. Chat rendering has no CDN dependencies.
+The distribution includes Tectonic 0.15.0 and a Noto CJK font. First PDF compilation downloads TeX packages over the internet; later runs reuse Tectonic's cache. Reading and chat work before that download. Keep the original PDF when checking formulas. Translation does not reproduce the source page.
 
-This Windows preview supports PDF text selection, continuous reading, three familiarity levels, multi-language translation, LaTeX PDF/TeX export, right-hand AI chat, persisted conversation summaries, learning reports, persistent highlight notes, and region capture with OCR.
+This preview supports PDF text selection, continuous reading, three familiarity levels, multi-language translation, LaTeX PDF/TeX export, right-hand AI chat, persisted conversation summaries, learning reports, highlight notes, and region capture.
 
-Region capture ("框选") rasterizes the selected part of the page and, when page images are enabled, asks the configured **vision model** to transcribe it; the crop is also attached to the next question. It is not an offline OCR engine: enable "发送论文页面图片" and use a vision-capable model. Without vision, the crop is kept but no text is extracted.
+Region capture (框选) rasterizes the selected part of the page and, when page images are enabled, asks the configured vision model to transcribe it. The crop is also attached to the next question. It is not offline OCR: enable "发送论文页面图片" and use a vision-capable model. Without vision, the crop is kept and no text is extracted.
 
-Highlights are stored with the paper, drawn over the page, and can carry a note; the right sidebar has a "笔记" tab to review and edit them.
+Highlights are stored with the paper, drawn over the page, and can carry a note. The right sidebar has a 笔记 tab.
 
-The reader and chat columns can be resized by dragging the divider between them; the width is remembered. Math validation accepts Babel-style commands such as `\top` instead of rejecting them.
+The reader and chat columns can be resized by dragging the divider; the width is remembered. Math validation accepts Babel-style commands such as `\top`.
 
-Tables: the translation prompt now requires Markdown pipe tables (outer pipes and a `| --- |` separator), and a page whose translated table still looks like space-aligned rows is sent through one extra "reshape into a Markdown table" pass before typesetting. The translation cache key was bumped, so existing papers translate again instead of reusing flattened tables. For table-heavy pages, enable page images and use a vision-capable model; without an image the model only sees flattened PDF text.
+Tables: the translation prompt requires Markdown pipe tables (outer pipes and a `| --- |` separator). A page whose translated table still looks like space-aligned rows goes through one extra "reshape into a Markdown table" pass before typesetting. The translation cache key was bumped, so existing papers translate again. For table-heavy pages, enable page images and use a vision-capable model; without an image the model only sees flattened PDF text.
 
-Windows still does not implement independent per-provider keys or automatic cross-platform data migration. Scan-only PDFs require an image-capable model for translation. Mixed-column figures and exact source page alignment are not reconstructed. Language entry is unrestricted, but rare scripts can require additional fonts/typesetting support.
+There is no migration of a macOS library into this data folder. Scan-only PDFs need an image-capable model. Mixed-column figures and exact source-page alignment are not reconstructed. Rare scripts can need extra fonts.
 
-The package is unsigned by default: SmartScreen may show an unknown publisher. The 2.4.1 preview was demoed on real Windows 10/11 hardware by an early tester (2026-11-15); CI additionally runs unit, Electron UI, LaTeX, packaging and packaged-app checks on windows-2022.
+The 2.4.1 preview was demoed on a real Windows 10/11 machine by an early tester on 2026-11-15. That session is not a second hardware pass of the 2.5.1 installer. CI builds 2.5.1 on windows-2022 and runs the unit tests, Electron UI, LaTeX, packaging, and packaged-app check there.
+
+`main` adds a launch splash and changes the welcome illustration. Those two visuals are absent from the 2.5.1 installer. The splash commit does not change reading, notes, region capture, or chat behavior.
 
 ### Code signing
 

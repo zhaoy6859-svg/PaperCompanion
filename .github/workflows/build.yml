@@ -5,10 +5,18 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      draft_macos_release:
+        description: "Create a DRAFT macOS release (does not publish). Leave off for a normal build."
+        type: boolean
+        default: false
 
 jobs:
   build:
-    runs-on: macos-15
+    # The macos-15 arm64 pool has been cancelling jobs before a runner is
+    # assigned. macos-15-intel is a separate pool. build.sh still emits an
+    # arm64 app; the tests compile for the runner's own CPU so they can run.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +39,10 @@ jobs:
           test -f "build/论文伴侣.app/Contents/Resources/Chat/index.html"
           test -f "build/论文伴侣.app/Contents/Resources/Companion/poses/pdf.png"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "build/论文伴侣.app/Contents/Info.plist"
+          file "build/论文伴侣.app/Contents/MacOS/PaperCompanion" | grep -q arm64
+
+      - name: Package DMG and ZIP
+        run: SKIP_BUILD=1 ./package.sh
 
       - name: Upload app bundle
         uses: actions/upload-artifact@v4
@@ -38,3 +50,79 @@ jobs:
           name: PaperCompanion-app
           path: build/论文伴侣.app
           if-no-files-found: error
+
+      - name: Upload macOS disk image and zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: PaperCompanion-macos
+          path: |
+            dist/PaperCompanion-*.dmg
+            dist/PaperCompanion-*.zip
+            dist/VERSION
+          if-no-files-found: error
+
+  # Unpublished until someone opens the draft and clicks Publish.
+  # A normal push or pull request does not run this job.
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.draft_macos_release == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: PaperCompanion-macos
+          path: dist
+
+      - name: Read version and refuse an existing tag
+        id: ver
+        run: |
+          set -eu
+          find dist -maxdepth 2 -type f -print
+          test -f dist/VERSION
+          ver=$(tr -d '[:space:]' < dist/VERSION)
+          case "$ver" in
+            ''|*[!0-9.]*) echo "unexpected version: $ver"; exit 1 ;;
+          esac
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${ver}" >/dev/null 2>&1; then
+            echo "v${ver} already exists. Refusing to create or overwrite a release."
+            exit 1
+          fi
+
+      - name: SHA-256 checksums
+        run: |
+          set -eu
+          cd dist
+          sha256sum PaperCompanion-*.dmg PaperCompanion-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: false
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: 论文伴侣 ${{ steps.ver.outputs.version }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/PaperCompanion-*.dmg
+            dist/PaperCompanion-*.zip
+            dist/SHA256SUMS.txt
+          body: |
+            macOS 13+，Apple 芯片（arm64）。ad-hoc 签名，未公证。Intel Mac 不能运行。
+
+            这是当前 main 的安装包，版本号来自 Info.plist。它包含书房、可收起的目录和缩略图、正文查找、论文下方的提问条，以及「精简 / 详细」回答篇幅。已经公开发布的 macOS 文件仍是 2.3.2，那一个包没有这些界面。
+
+            下载 `PaperCompanion-${{ steps.ver.outputs.version }}.dmg`，把「论文伴侣」拖进「应用程序」。用同目录的 `SHA256SUMS.txt` 核对文件。
+
+            安装包里的「安装说明.txt」：
+            - 没有内置 API Key。菜单「论文伴侣 → 设置…」粘贴你自己的 Key，再点「测试连接」。默认是 DeepSeek，也可以换成任意 OpenAI 兼容接口。
+            - 打开 PDF 不会向模型发请求，也不会自动翻译。需要译文时再点「开始翻译」。
+            - 译文排版需要本机的 xelatex（MacTeX 或 TeX Live）。只阅读、只提问可以不装。
+            - 若 Gatekeeper 拦截：右键「打开」，或 `xattr -dr com.apple.quarantine "/Applications/论文伴侣.app"`。
+
+            不含 Windows 安装包。公式和图表请对照原文。扫描版 PDF 需要支持图片的模型。

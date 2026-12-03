@@ -75,23 +75,38 @@ jobs:
           cd artifacts
           sha256sum *.exe *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Release title from the installer filename
+        id: meta
+        run: |
+          set -eu
+          exe=$(find artifacts -name 'PaperCompanion-*-windows-*.exe' -print -quit)
+          test -n "$exe"
+          base=$(basename "$exe")
+          version=${base#PaperCompanion-}
+          version=${version%%-windows-*}
+          case "$version" in
+            ''|*[!0-9.]*) echo "unexpected version in $base"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
           prerelease: true
-          name: Paper Companion 2.4 · Windows Preview
+          name: Paper Companion ${{ steps.meta.outputs.version }} · Windows Preview
           files: artifacts/*
           fail_on_unmatched_files: true
           body: |
-            Windows 10/11 x64 桌面预览版，保留仓库中的 macOS 原生版。
+            Windows 10/11 x64 桌面预览版。标题里的版本号来自安装包文件名。
 
-            下载 `.exe` 安装包；或下载 `.zip` 解压后运行 PaperCompanion.exe。
-            包含 Tectonic 排版引擎和 Noto CJK 字体；第一次生成译文/报告需要联网下载 TeX 包。
-            已在 GitHub Actions Windows Server 2022 环境运行真实 Electron 界面、模拟模型、LaTeX PDF 编译、导出、长对话和打包启动测试。
+            下载 `.exe` 安装包；或下载 `.zip`，把整个压缩包解压后再运行 PaperCompanion.exe。
+            安装包没有内置 API Key。打开「设置」，粘贴你自己的 Key。Key 按服务地址（scheme://host:port）分开保存，切换地址不会把旧 Key 发给新服务。
+            包含 Tectonic 排版引擎和 Noto CJK 字体；第一次生成译文或学习报告需要联网下载 TeX 包。阅读和问答在那之前就可以用。
+            打开 PDF 不会自动请求模型。翻译从「精翻全文」开始。
+            已在 GitHub Actions 的 windows-2022 上运行界面、模拟模型、LaTeX PDF 编译、导出、长对话和打包检查。
+            2.4.1 曾由早期测试者在 Windows 10/11 实机演示（2026-11-15）。那一次演示不等于每个后续包都重新做过实机验收。
 
-            已在 Windows 10/11 实机演示通过（2026-11，早期测试者）；CI 仍会在 windows-2022 上跑单元测试、真实界面、排版、打包与产物检查。
             此版本尚未进行 Windows 代码签名。
-            首次运行可能出现 SmartScreen 提示；请核对下载来源为本仓库 Releases，并用下方的 `SHA256SUMS.txt` 校验文件。
-            Windows 已移植划线笔记与框选识别：划线存于论文记录中；框选会调用你配置的视觉模型转写文字（需开启页面图片），不是离线 OCR。
-            阅读区与对话区可拖动调宽并记住宽度；回答按网页版结构组织；`\top` 等常见公式命令不会再导致排版失败。
-            Key 按服务地址隔离，切换地址不会复用旧 Key；支持只读工具 `get_paper_page`（App 校验页码并回传正文）；429/5xx 在未输出正文前有限重试并遵守 Retry-After，401 不重试，断流保留已生成内容。
-            Windows 暂不包含每服务独立 Key 和跨平台数据迁移。复杂图表布局与公式识别仍需核对原文。
+            首次运行可能出现 SmartScreen 提示；请核对下载来源为本仓库 Releases，并用 `SHA256SUMS.txt` 校验文件。
+            划线笔记存在论文记录里。框选会调用你配置的视觉模型转写文字（需开启页面图片），不是离线 OCR。
+            阅读区与对话区可拖动调宽并记住宽度。
+            支持只读工具 `get_paper_page`（App 校验页码并回传正文）。429/5xx 在未输出正文前有限重试并遵守 Retry-After，401 不重试，断流保留已生成内容。
+            没有把 macOS 书房迁移到 Windows 的数据目录。复杂图表布局与公式识别仍需核对原文。

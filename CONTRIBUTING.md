@@ -21,11 +21,13 @@ open "build/论文伴侣.app"
 ./install.sh
 ```
 
-打包 DMG / ZIP：
+打包 DMG / ZIP（仅 Apple 芯片的 Mac）：
 
 ```sh
-./package.sh   # 产物在 dist/
+./package.sh   # dist/PaperCompanion-<版本>.dmg 与同名 .zip
 ```
+
+DMG 里的「安装说明.txt」必须和程序一致：打开 PDF 不会请求模型，翻译要点「开始翻译」。已发布的 2.3.2 DMG 里那份说明仍写着 2.0 和自动翻译，以 README 为准，不要照着那份旧说明操作。
 
 ## 测试
 
