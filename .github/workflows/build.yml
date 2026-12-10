@@ -3,11 +3,18 @@ name: Build
 on:
   push:
     branches: [main]
+    tags:
+      # Exact macOS versions such as v2.6.0. Windows tags look like
+      # v2.5.1-windows-beta.1 and do not match these globs.
+      - 'v[0-9].[0-9].[0-9]'
+      - 'v[0-9].[0-9].[0-9][0-9]'
+      - 'v[0-9].[0-9][0-9].[0-9]'
+      - 'v[0-9].[0-9][0-9].[0-9][0-9]'
   pull_request:
   workflow_dispatch:
     inputs:
       draft_macos_release:
-        description: "Create a DRAFT macOS release (does not publish). Leave off for a normal build."
+        description: "Create a DRAFT macOS release (does not publish). Leave off for a normal build. A vX.Y.Z tag publishes instead."
         type: boolean
         default: false
 
@@ -61,10 +68,13 @@ jobs:
             dist/VERSION
           if-no-files-found: error
 
-  # Unpublished until someone opens the draft and clicks Publish.
-  # A normal push or pull request does not run this job.
-  draft-release:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.draft_macos_release == 'true'
+  # A push of tag vX.Y.Z publishes the release. workflow_dispatch with the
+  # input still creates a draft. A branch push or a pull request does not
+  # run this job. Windows tags are not in the trigger list.
+  release:
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.draft_macos_release == 'true') ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -77,49 +87,67 @@ jobs:
           name: PaperCompanion-macos
           path: dist
 
-      - name: Read version and refuse an existing tag
+      - name: Read version and refuse an existing release
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          find dist -maxdepth 2 -type f -print
-          test -f dist/VERSION
-          ver=$(tr -d '[:space:]' < dist/VERSION)
+          find dist -type f -print
+          verfile=$(find dist -name VERSION -type f -print -quit)
+          test -n "$verfile"
+          ver=$(tr -d '[:space:]' < "$verfile")
           case "$ver" in
             ''|*[!0-9.]*) echo "unexpected version: $ver"; exit 1 ;;
           esac
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" != "refs/tags/v${ver}" ]; then
+            echo "ref $GITHUB_REF does not match Info.plist version $ver"
+            exit 1
+          fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/v${ver}" >/dev/null 2>&1; then
-            echo "v${ver} already exists. Refusing to create or overwrite a release."
+          asset_dir=$(dirname "$verfile")
+          echo "asset_dir=$asset_dir" >> "$GITHUB_OUTPUT"
+          code=$(curl -sS -o /tmp/release.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/v${ver}")
+          if [ "$code" = "200" ]; then
+            echo "Release v${ver} already exists. Refusing to overwrite it."
+            exit 1
+          fi
+          if [ "$code" != "404" ]; then
+            echo "unexpected status $code while checking v${ver}"
+            cat /tmp/release.json
             exit 1
           fi
 
       - name: SHA-256 checksums
         run: |
           set -eu
-          cd dist
+          cd "${{ steps.ver.outputs.asset_dir }}"
           sha256sum PaperCompanion-*.dmg PaperCompanion-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
           prerelease: false
           tag_name: v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: 论文伴侣 ${{ steps.ver.outputs.version }}
           fail_on_unmatched_files: true
           files: |
-            dist/PaperCompanion-*.dmg
-            dist/PaperCompanion-*.zip
-            dist/SHA256SUMS.txt
+            ${{ steps.ver.outputs.asset_dir }}/PaperCompanion-*.dmg
+            ${{ steps.ver.outputs.asset_dir }}/PaperCompanion-*.zip
+            ${{ steps.ver.outputs.asset_dir }}/SHA256SUMS.txt
           body: |
             macOS 13+，Apple 芯片（arm64）。ad-hoc 签名，未公证。Intel Mac 不能运行。
 
-            这是当前 main 的安装包，版本号来自 Info.plist。它包含书房、可收起的目录和缩略图、正文查找、论文下方的提问条，以及「精简 / 详细」回答篇幅。已经公开发布的 macOS 文件仍是 2.3.2，那一个包没有这些界面。
+            版本号来自 Info.plist。这个安装包和仓库源码是同一套界面：书房（论文留在原处，可按书架、标题、笔记和提问检索）、可收起的目录和缩略图、正文查找、论文下方的提问条，以及「精简 / 详细」回答篇幅。
 
-            下载 `PaperCompanion-${{ steps.ver.outputs.version }}.dmg`，把「论文伴侣」拖进「应用程序」。用同目录的 `SHA256SUMS.txt` 核对文件。
+            下载 `PaperCompanion-${{ steps.ver.outputs.version }}.dmg`，把「论文伴侣」拖进「应用程序」。用同目录的 `SHA256SUMS.txt` 核对文件。同名 `.zip` 是打包好的 App，不是给 Windows 的安装包。
 
-            安装包里的「安装说明.txt」：
+            磁盘里的「安装说明.txt」与程序一致：
             - 没有内置 API Key。菜单「论文伴侣 → 设置…」粘贴你自己的 Key，再点「测试连接」。默认是 DeepSeek，也可以换成任意 OpenAI 兼容接口。
             - 打开 PDF 不会向模型发请求，也不会自动翻译。需要译文时再点「开始翻译」。
             - 译文排版需要本机的 xelatex（MacTeX 或 TeX Live）。只阅读、只提问可以不装。

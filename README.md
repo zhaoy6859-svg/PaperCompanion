@@ -2,10 +2,10 @@
 
 [![Build](https://github.com/zhaoy6859-svg/PaperCompanion/actions/workflows/build.yml/badge.svg)](https://github.com/zhaoy6859-svg/PaperCompanion/actions/workflows/build.yml)
 [![Windows](https://github.com/zhaoy6859-svg/PaperCompanion/actions/workflows/windows.yml/badge.svg)](https://github.com/zhaoy6859-svg/PaperCompanion/actions/workflows/windows.yml)
-[![Release](https://img.shields.io/github/v/release/zhaoy6859-svg/PaperCompanion)](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.3.2)
+[![Release](https://img.shields.io/github/v/release/zhaoy6859-svg/PaperCompanion)](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.6.0)
 [![License](https://img.shields.io/github/license/zhaoy6859-svg/PaperCompanion)](LICENSE)
 
-**English.** Paper Companion is a desktop PDF reader with an AI sidebar, for someone working through a paper. It ships with no API key. After you open it, paste your own DeepSeek key or any OpenAI-compatible endpoint. Two files are actually published: [`PaperCompanion-2.3.2.dmg`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.3.2/PaperCompanion-2.3.2.dmg) (Apple silicon, macOS 13+) and [`PaperCompanion-2.5.1-windows-x64.exe`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe) (Windows 10/11 x64, unsigned preview). The note inside the macOS disk image still says “2.0” and that English papers translate themselves. Ignore that note. Opening a PDF does not call the model. The study, outline, and question bar on `main` are in the source tree, and they are not in either installer.
+**English.** Paper Companion is a desktop PDF reader with an AI sidebar, for someone working through a paper. It ships with no API key. After you open it, paste your own DeepSeek key or any OpenAI-compatible endpoint. The macOS file is [`PaperCompanion-2.6.0.dmg`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg) (Apple silicon, macOS 13+). It is the same interface as this repository: a study, a collapsible outline and thumbnails, find in the PDF, a question bar under the paper, and a brief / detailed answer length. The note inside that disk image matches the app. Opening a PDF does not call the model. The Windows file is still [`PaperCompanion-2.5.1-windows-x64.exe`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe) (Windows 10/11 x64, unsigned preview) and does not include the study or the question bar.
 
 ## 这是什么
 
@@ -15,11 +15,11 @@
 
 ## 下载哪个文件
 
-版本徽章指向最新的正式版，也就是 macOS **2.3.2**。Windows 2.5.1 是预发布，不在这个徽章里。
+版本徽章指向最新的正式版，也就是 macOS **2.6.0**。Windows 2.5.1 是预发布，不在这个徽章里。
 
 | | 下载这个文件 | 系统 | 打开之后先做的事 |
 | --- | --- | --- | --- |
-| macOS | [PaperCompanion-2.3.2.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.3.2/PaperCompanion-2.3.2.dmg)（5,908,257 字节） | macOS 13+，**仅 Apple 芯片** | 右键打开，到「设置…」粘贴自己的 API Key |
+| macOS | [PaperCompanion-2.6.0.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg)（6,221,235 字节） | macOS 13+，**仅 Apple 芯片** | 右键打开，到「设置…」粘贴自己的 API Key |
 | Windows | [PaperCompanion-2.5.1-windows-x64.exe](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe)（166,190,457 字节）或 [同名 .zip](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.zip)（211,711,645 字节） | Windows 10/11 **x64** | 核对 SHA-256，通过 SmartScreen，在「设置」粘贴自己的 API Key |
 
 Windows 那个 Release 的标题仍写成 **Paper Companion 2.4 · Windows Preview**。文件名和 `desktop/package.json` 的版本是 **2.5.1**。以下载文件名为准。
@@ -39,7 +39,7 @@ macOS 译文要用本机的 `xelatex`（MacTeX 或 TeX Live）。没装 TeX 时�
 
 ## 现在装上的是什么
 
-**macOS 2.3.2** 里有欢迎页、三档熟悉度、PDF 阅读、划线、框选提问、手动翻译、右侧问答，以及可切换的 OpenAI 兼容服务。DMG 里的「安装说明.txt」写着「论文伴侣 2.0」，并写英文论文会自动用 XeLaTeX 出译文。那份说明是旧的。程序版本是 2.3.2，打开论文不会自动翻译。
+**macOS 2.6.0** 和本仓库源码是同一套界面。里面有欢迎页、三档熟悉度、PDF 阅读、划线、框选提问、手动翻译、右侧问答、可切换的 OpenAI 兼容服务，以及书房（论文留在原处，可按书架、标题、笔记和提问检索）、可收起的目录和缩略图、正文查找、贴在论文下方的提问条，以及回答篇幅「精简 / 详细」。磁盘里的「安装说明.txt」按这个版本写成：打开论文不会自动翻译，需要译文再点「开始翻译」。2.3.2 那张旧磁盘里的说明仍写着「论文伴侣 2.0」和自动翻译，那一份不要照着做。
 
 **Windows 2.5.1** 里有同一条阅读和问答路径，另有划线笔记、框选（交给视觉模型转写，要勾选页面图片，不是离线 OCR）、可拖动的分栏、按地址分开的 Key、只读工具 `get_paper_page`，以及 429/5xx 在还没输出正文时的有限重试。2.4.1 曾由早期测试者在 Windows 10/11 实机看过（2026-11-15）。2.5.1 这个安装包本身是在 GitHub 的 windows-2022 上打包，并通过了那里的界面和排版测试。
 
@@ -47,9 +47,15 @@ macOS 译文要用本机的 `xelatex`（MacTeX 或 TeX Live）。没装 TeX 时�
 
 ## 界面
 
-图和安装包是同一代。macOS 截图与标签 `v2.3.2` 里的文件相同。Windows 欢迎页来自发布 2.5.1 时那次 Actions 启动的安装包（运行 [44452743459](https://github.com/zhaoy6859-svg/PaperCompanion/actions/runs/44452743459)）。其余 Windows 图来自同一次提交上的界面测试，文中的 “Research Paper” 是测试夹具。
+macOS 下面三张动图是 2.6.0 这套界面，用的是示例短文，不是一篇已发表论文。再往下的四张静图来自 2.3.2 安装包，欢迎页、熟悉程度、译文和公式在 2.6.0 里仍是这条路径。Windows 欢迎页来自发布 2.5.1 时那次 Actions 启动的安装包（运行 [44452743459](https://github.com/zhaoy6859-svg/PaperCompanion/actions/runs/44452743459)）。其余 Windows 图来自同一次提交上的界面测试，文中的 “Research Paper” 是测试夹具。
 
-### macOS 2.3.2
+### macOS 2.6.0
+
+![书房：搜索和书架](docs/study.gif)
+
+![阅读：目录、查找、论文下方的提问条](docs/reader.gif)
+
+![右侧对话，以及精简或详细](docs/companion.gif)
 
 ![欢迎页：选择一篇 PDF 开始](docs/welcome.png)
 
@@ -71,10 +77,10 @@ macOS 译文要用本机的 `xelatex`（MacTeX 或 TeX Live）。没装 TeX 时�
 
 ## 安装
 
-### macOS 2.3.2
+### macOS 2.6.0
 
-1. 下载 [PaperCompanion-2.3.2.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.3.2/PaperCompanion-2.3.2.dmg)。Intel Mac 打不开里面的程序，它是 arm64。
-2. 打开 DMG，把「论文伴侣」拖进「应用程序」。DMG 里的「安装说明.txt」请跳过，原因见上面。
+1. 下载 [PaperCompanion-2.6.0.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg)。Intel Mac 打不开里面的程序，它是 arm64。
+2. 打开 DMG，把「论文伴侣」拖进「应用程序」。磁盘里的「安装说明.txt」与这个版本的程序一致。
 3. 第一次若被拦下：在 Finder 里右键「论文伴侣」→「打开」，或执行  
    `xattr -dr com.apple.quarantine "/Applications/论文伴侣.app"`
 4. 菜单「论文伴侣 → 设置…」粘贴你的 API Key，点「测试连接」。
@@ -92,10 +98,11 @@ macOS 译文要用本机的 `xelatex`（MacTeX 或 TeX Live）。没装 TeX 时�
 
 ## 核对文件
 
-macOS DMG 的 SHA-256 是 2026-12-03 对 Release 上该文件的一次下载结果：
+macOS 的两行抄自该 Release 上的 [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/SHA256SUMS.txt)。DMG 6,221,235 字节，ZIP 5,914,128 字节。这里没有重新下载安装包再算一遍：
 
 ```
-2b9e2f595901f49cc7e48460ab591065fd31328559089a30c833282f0785b6d0  PaperCompanion-2.3.2.dmg
+59c6cda9f6c78325a7123f8584578235311b6bd63a4214b3601f65438039dbab  PaperCompanion-2.6.0.dmg
+8c06150bfe8abb24df7100392b0691e65b99765e9fc985952f9ada9aeb3fa394  PaperCompanion-2.6.0.zip
 ```
 
 Windows 的两行抄自该 Release 上的 [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/SHA256SUMS.txt)，这里没有重新下载安装包再算一遍：
@@ -107,9 +114,9 @@ c921819822a168b62e8fa78513aeab996fa7b3dcf1b7341bb638fb925a012295  PaperCompanion
 
 ## 和作者机器同一套界面
 
-作者日常打开的 macOS 界面来自这个仓库的源码，比 2.3.2 的 DMG 多了书房（论文留在原处，可按书架、标题、笔记和提问检索）、可收起的目录和缩略图、正文查找、贴在论文下方的提问条，以及「精简 / 详细」。`Info.plist` 里的版本已标成 **2.6.0**，这个号还没有公开发布的 DMG。Windows 安装包也没有书房和这条提问条。
+上面的 macOS **2.6.0** DMG 就是作者日常打开的那套界面：书房、可收起的目录和缩略图、正文查找、贴在论文下方的提问条，以及「精简 / 详细」。`Info.plist` 里的版本是 **2.6.0**。Windows 安装包仍是 2.5.1，没有书房和这条提问条。
 
-在 Apple 芯片的 Mac 上可以得到这套界面：
+在 Apple 芯片的 Mac 上从源码构建，得到的是同一个 App：
 
 ```sh
 xcode-select --install   # 还没有 Swift 命令行工具时
@@ -122,19 +129,6 @@ open "build/论文伴侣.app"
 装到 `~/Applications` 用 `./install.sh`。译文 PDF 另需本机 `xelatex`。打开后同样是「论文伴侣 → 设置…」，粘贴你自己的 Key。不要把 Key 写进仓库。
 
 Windows 上从源码跑是 `cd desktop && npm ci && npm start`，那是开发树，不是给访客的安装包。`main` 比 2.5.1 多一个启动闪屏，欢迎页插画也不同；阅读、笔记、框选和问答的行为没有在那次改动里变。
-
-<details>
-<summary>源码界面（不在 2.3.2 DMG，也不在 Windows 2.5.1）</summary>
-
-下面三张是当前 macOS 源码的界面，用的是示例短文，不是一篇已发表论文。下载上面的安装包看不到这些画面。
-
-![书房：搜索和书架。这是源码构建，不是 2.3.2](docs/study.gif)
-
-![阅读：目录、查找、论文下方的提问条。这是源码构建，不是 2.3.2](docs/reader.gif)
-
-![右侧对话，以及精简或详细。这是源码构建，不是 2.3.2](docs/companion.gif)
-
-</details>
 
 ## 模型
 
@@ -160,12 +154,12 @@ Windows 设置里的预设目前是 DeepSeek、OpenAI、通义千问、Ollama，
 - 没有内置 Key，也没有代付的额度。模型费用在你自己的账号上。
 - macOS 安装包是 ad-hoc 签名，未经公证。Windows 安装包没有代码签名。第一次打开会被系统拦住，按上面的步骤放行。
 - macOS 安装包只有 arm64。Windows 安装包只有 x64。
-- 打开论文不会自动翻译。DMG 里的旧说明与此相反，以这里为准。
+- 打开论文不会自动翻译。2.6.0 磁盘里的「安装说明.txt」与此一致。2.3.2 磁盘里的说明仍写着自动翻译。
 - 译文会尽量保留纸张和边距，宽表在单元格里换行。图不会按坐标搬回原位。难认的公式要对照原文。
 - 扫描版依赖视觉模型。超长论文超出上下文时会截断并提示。
 - 对话记忆是近期原文加早期摘要，摘要不是逐字记录，失败时保留原对话。
 - macOS 与 Windows 的数据目录不能互相搬过去继续用。
-- 源码里的书房和提问条还没有对应的公开安装包。
+- macOS 2.6.0 安装包包含书房和论文下方的提问条。Windows 2.5.1 安装包没有这两处。
 
 ## 开发
 

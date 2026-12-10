@@ -26,6 +26,7 @@ cat > "$STAGE/安装说明.txt" <<TXT
 论文伴侣 Paper Companion ${VERSION}
 
 这是 Apple 芯片（arm64）上的 macOS 应用，ad-hoc 签名，没有内置 API Key。
+这一版和仓库源码是同一套界面。
 
 安装
   把「论文伴侣.app」拖到窗口里的 Applications。
@@ -35,8 +36,11 @@ cat > "$STAGE/安装说明.txt" <<TXT
        xattr -dr com.apple.quarantine "/Applications/论文伴侣.app"
   2. 菜单「论文伴侣 → 设置…」（⌘,）粘贴你自己的 API Key，点「测试连接」。
      默认是 DeepSeek，也可以改成任意 OpenAI 兼容接口。安装包不提供 Key。
-  3. ⌘O 或把 PDF 拖进窗口。打开论文不会向模型发请求，也不会自动翻译。
-  4. 需要译文时再点「开始翻译」。排版需要本机的 xelatex（MacTeX 或 TeX Live）。
+  3. ⌘O 或把 PDF 拖进窗口。论文留在原处，并记进书房（⇧⌘L），可按书架、标题、笔记和提问检索。
+     打开论文不会向模型发请求，也不会自动翻译。
+  4. 阅读时可以收起目录和缩略图，用 ⌘F 在正文里查找。提问写在论文下方的提问条，或写在右侧对话里。
+     回答篇幅用「精简 / 详细」切换。
+  5. 需要译文时再点「开始翻译」。排版需要本机的 xelatex（MacTeX 或 TeX Live）。
      只阅读、只提问可以不装 TeX。
 
 系统要求

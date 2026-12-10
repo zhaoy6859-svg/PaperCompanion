@@ -2,7 +2,7 @@
 
 > 这份文档写给想自己复现一个「AI 桌面应用」的人。它不讲空泛的架构，而是按这个仓库真实的代码，拆成一条可以照着走的路：先跑通一条最细的端到端链路，再一圈圈加能力。
 >
-> 已发布的 macOS 安装包仍是 [2.3.2](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.3.2)（仅 Apple 芯片）。这篇文档对着仓库源码。源码比那个 DMG 多了书房、目录和论文下方的提问条。Windows 已发布的安装包是 [2.5.1 预览](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.5.1-windows-beta.1)。
+> 已发布的 macOS 安装包是 [2.6.0](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.6.0)（仅 Apple 芯片）。这篇文档对着的源码和那个 DMG 是同一套界面，书房、目录和论文下方的提问条都在里面。Windows 已发布的安装包仍是 [2.5.1 预览](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v2.5.1-windows-beta.1)，没有书房和这条提问条。
 
 ## 0. 先看清成品是什么
 
