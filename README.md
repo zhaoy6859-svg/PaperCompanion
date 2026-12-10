@@ -19,7 +19,7 @@
 
 | | 下载这个文件 | 系统 | 打开之后先做的事 |
 | --- | --- | --- | --- |
-| macOS | [PaperCompanion-2.6.0.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg) | macOS 13+，**仅 Apple 芯片** | 右键打开，到「设置…」粘贴自己的 API Key |
+| macOS | [PaperCompanion-2.6.0.dmg](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg)（6,221,235 字节） | macOS 13+，**仅 Apple 芯片** | 右键打开，到「设置…」粘贴自己的 API Key |
 | Windows | [PaperCompanion-2.5.1-windows-x64.exe](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe)（166,190,457 字节）或 [同名 .zip](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.zip)（211,711,645 字节） | Windows 10/11 **x64** | 核对 SHA-256，通过 SmartScreen，在「设置」粘贴自己的 API Key |
 
 Windows 那个 Release 的标题仍写成 **Paper Companion 2.4 · Windows Preview**。文件名和 `desktop/package.json` 的版本是 **2.5.1**。以下载文件名为准。
@@ -98,7 +98,12 @@ macOS 下面三张动图是 2.6.0 这套界面，用的是示例短文，不是�
 
 ## 核对文件
 
-macOS 2.6.0 的 SHA-256 以该 Release 上的 [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/SHA256SUMS.txt) 为准。Actions 在发布时写入这个文件。
+macOS 的两行抄自该 Release 上的 [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/SHA256SUMS.txt)。DMG 6,221,235 字节，ZIP 5,914,128 字节。这里没有重新下载安装包再算一遍：
+
+```
+59c6cda9f6c78325a7123f8584578235311b6bd63a4214b3601f65438039dbab  PaperCompanion-2.6.0.dmg
+8c06150bfe8abb24df7100392b0691e65b99765e9fc985952f9ada9aeb3fa394  PaperCompanion-2.6.0.zip
+```
 
 Windows 的两行抄自该 Release 上的 [SHA256SUMS.txt](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/SHA256SUMS.txt)，这里没有重新下载安装包再算一遍：
 
