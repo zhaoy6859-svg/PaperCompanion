@@ -121,7 +121,7 @@ final class LibraryHomeView: NSView, NSSearchFieldDelegate {
 
         let open = NSButton.text("打开 PDF", target: self, action: #selector(openFile), symbol: "plus")
         let folder = NSButton.text("导入文件夹", target: self, action: #selector(importFolder), symbol: "folder")
-        zoteroButton.title = "从 Zotero 导入"
+        zoteroButton.title = "Zotero 文献库"
         zoteroButton.bezelStyle = .rounded
         zoteroButton.controlSize = .regular
         zoteroButton.font = Theme.text(12, weight: .medium)

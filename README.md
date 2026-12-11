@@ -7,6 +7,14 @@
 
 **English.** Paper Companion is a desktop PDF reader with an AI sidebar, for someone working through a paper. It ships with no API key. After you open it, paste your own DeepSeek key or any OpenAI-compatible endpoint. The macOS file is [`PaperCompanion-2.6.0.dmg`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.6.0/PaperCompanion-2.6.0.dmg) (Apple silicon, macOS 13+). It is the same interface as this repository: a study, a collapsible outline and thumbnails, find in the PDF, a question bar under the paper, and a brief / detailed answer length. The note inside that disk image matches the app. Opening a PDF does not call the model. The Windows file is still [`PaperCompanion-2.5.1-windows-x64.exe`](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v2.5.1-windows-beta.1/PaperCompanion-2.5.1-windows-x64.exe) (Windows 10/11 x64, unsigned preview) and does not include the study or the question bar.
 
+## 本机开发版：从检索到阅读
+
+在 Apple 芯片 Mac 上运行 `./build.sh`，再运行 `open "build/论文伴侣.app"`。本分支以 macOS 2.6.0 为基础。
+
+- 从顶部放大镜或「文件 → 在线查文献…」（⇧⌘F）进入。输入标题或主题，OpenAlex 返回最多 25 条结果。点「获取全文并阅读」会尝试索引列出的开放 PDF，校验后缓存在应用数据目录的 `downloads/`。之后从书房或同一检索结果可再次阅读。没有开放 PDF 的条目可点「来源页」。检索与下载无需模型 Key。
+- 「Zotero 文献库」显示本机个人库的题录和可读附件，每次切入或点「刷新同步」都重新读取。附件仍在原处，打开后加入书房。默认数据目录是 `~/Zotero`，可选择其他含 `zotero.sqlite` 的目录。Zotero 占用数据库时，通过桌面端的本机 API 读取当前运行的个人库，需在 Zotero 的高级设置中允许本机 API。
+- 在在线结果中点「存入 Zotero 题录」。请先打开 Zotero 并选中个人库中要保存的位置。应用按 DOI（缺少 DOI 时按标题和年份）检查重复，通过本机 Connector 保存题录。PDF 缓存由论文伴侣管理。书架、批注和删除操作各自由原应用管理。
+
 ## 这是什么
 
 给正在读一篇 PDF 论文的人：左边是论文，右边是可以追问的伴侣。它读你打开的那一篇，按你选的熟悉程度来解释。模型额度在你自己的账号上。

@@ -260,6 +260,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let open = NSMenuItem(title: "打开论文…", action: #selector(openDocument), keyEquivalent: "o")
         open.target = self
         fileMenu.addItem(open)
+        let discover = NSMenuItem(title: "在线查文献…", action: #selector(discoverMenu), keyEquivalent: "f")
+        discover.keyEquivalentModifierMask = [.command, .shift]
+        discover.target = self
+        fileMenu.addItem(discover)
         let library = NSMenuItem(title: "书房", action: #selector(showLibraryMenu), keyEquivalent: "l")
         library.keyEquivalentModifierMask = [.command, .shift]
         library.target = self
@@ -273,9 +277,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let importFolder = NSMenuItem(title: "导入文件夹…", action: #selector(importFolderMenu), keyEquivalent: "")
         importFolder.target = self
         fileMenu.addItem(importFolder)
-        let zotero = NSMenuItem(title: "从 Zotero 导入", action: #selector(importZoteroMenu), keyEquivalent: "")
+        let zotero = NSMenuItem(title: "同步 Zotero 文献库…", action: #selector(importZoteroMenu), keyEquivalent: "")
         zotero.target = self
         fileMenu.addItem(zotero)
+        let attachments = NSMenuItem(title: "导入 Zotero 附件到书房…", action: #selector(importZoteroAttachments), keyEquivalent: "")
+        attachments.target = self
+        fileMenu.addItem(attachments)
         fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = fileMenu
 
@@ -342,6 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showLibraryMenu() { mainWindow.showLibrary() }
     @objc private func importFolderMenu() { mainWindow.importFolderPanel() }
+    @objc private func discoverMenu() { mainWindow.discover() }
+    @objc private func importZoteroAttachments() { mainWindow.importZoteroAttachments() }
     @objc private func importZoteroMenu() { mainWindow.importZotero() }
 
     @objc private func toggleShelfItem(_ sender: NSMenuItem) {

@@ -49,4 +49,10 @@ else
   echo "▸ reading pdf skipped: xelatex is not installed"
 fi
 
+echo "▸ literature library"
+$SWIFT -framework AppKit -framework PDFKit \
+  Sources/Models.swift Sources/ConversationMemory.swift Sources/Store.swift Sources/Shelf.swift \
+  Sources/Literature.swift Sources/ZoteroCatalog.swift tests/LiteratureTests.swift -o "$OUT/literature"
+"$OUT/literature"
+
 echo "✓ tests passed"

@@ -10,6 +10,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     private let titleLabel = NSTextField(labelWithString: "论文伴侣")
     private let subtitleLabel = NSTextField(labelWithString: "打开一篇 PDF 论文开始")
     private let openButton = NSButton()
+    private var literatureWindow: LiteratureWindow?
+    private let discoverButton = NSButton()
     private let recentsButton = NSButton()
     private let navigatorButton = NSButton()
     private var navigatorOn = false
@@ -159,6 +161,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         header.translatesAutoresizingMaskIntoConstraints = false
 
         openButton.iconSetup("folder.badge.plus", tip: "打开论文 (⌘O)", target: self, action: #selector(pickFile), tint: .secondaryLabelColor, size: 28)
+        discoverButton.iconSetup("magnifyingglass", tip: "查文献与 Zotero (⇧⌘F)", target: self, action: #selector(discover), tint: .secondaryLabelColor, size: 28)
         recentsButton.iconSetup("books.vertical", tip: "书房 (⇧⌘L)", target: self, action: #selector(showLibrary), tint: .secondaryLabelColor, size: 28)
         navigatorButton.iconSetup("sidebar.left", tip: "显示或收起目录 (⇧⌘D)", target: self, action: #selector(toggleNavigator), tint: .secondaryLabelColor, size: 28)
 
@@ -186,7 +189,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         brandMark.setAccessibilityLabel("论文伴侣")
         brandMark.translatesAutoresizingMaskIntoConstraints = false
 
-        for view in [openButton, recentsButton, navigatorButton, brandMark, titleLabel, subtitleLabel, compareButton, regionButton, sidebarButton, settingsButton] {
+        for view in [openButton, discoverButton, recentsButton, navigatorButton, brandMark, titleLabel, subtitleLabel, compareButton, regionButton, sidebarButton, settingsButton] {
             header.addSubview(view)
         }
 
@@ -194,7 +197,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             openButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 16),
             openButton.topAnchor.constraint(equalTo: header.topAnchor, constant: 15),
 
-            recentsButton.leadingAnchor.constraint(equalTo: openButton.trailingAnchor, constant: 4),
+            discoverButton.leadingAnchor.constraint(equalTo: openButton.trailingAnchor, constant: 4),
+            discoverButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
+            recentsButton.leadingAnchor.constraint(equalTo: discoverButton.trailingAnchor, constant: 4),
             recentsButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
 
             navigatorButton.leadingAnchor.constraint(equalTo: recentsButton.trailingAnchor, constant: 4),
@@ -620,7 +625,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         if panel.runModal() == .OK, let url = panel.url { importFolder(url) }
     }
 
-    @objc func importZotero() {
+    @objc func discover() { showLiterature(.online) }
+    @objc func importZotero() { showLiterature(.zotero) }
+
+    private func showLiterature(_ tab: LiteratureBrowser.Tab) {
+        if literatureWindow == nil {
+            literatureWindow = LiteratureWindow { [weak self] url in
+                self?.window?.makeKeyAndOrderFront(nil)
+                self?.open(url: url)
+            }
+        }
+        guard let panel = literatureWindow else { return }
+        panel.browser.select(tab)
+        panel.showWindow(nil)
+    }
+
+    @objc func importZoteroAttachments() {
         let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Zotero/storage")
         guard FileManager.default.fileExists(atPath: url.path) else {
             statusLabel.stringValue = "没有找到 ~/Zotero/storage"
