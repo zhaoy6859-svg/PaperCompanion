@@ -8,9 +8,13 @@ extension View {
             .shadow(color:.black.opacity(0.055),radius:16,y:7)
     }
     @ViewBuilder func floatingGlass(_ radius: CGFloat = 32) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26,*) {
             glassEffect(.regular, in:RoundedRectangle(cornerRadius:radius,style:.continuous))
         } else { frost(radius) }
+        #else
+        frost(radius)
+        #endif
     }
 }
 

@@ -11,6 +11,12 @@ mkdir -p build/mc "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
 echo "▸ compiling"
 # Always arm64. An Intel CI runner can cross-compile; the shipped app is not an Intel binary.
+# Prefer the macOS 26 SDK on hosted runners that also ship Xcode 16.
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "${DEVELOPER_DIR:-}" ]; then
+  for developer in /Applications/Xcode_26*.app/Contents/Developer; do
+    if [ -d "$developer" ]; then export DEVELOPER_DIR="$developer"; fi
+  done
+fi
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 swiftc -O \
   -target arm64-apple-macos13.0 \
