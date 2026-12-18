@@ -24,6 +24,10 @@ import Foundation
         assert(ShelfStore.query(papers, text: "", filter: .collection(shelf)).map(\.id) == [attention.id])
         assert(ShelfStore.query(papers, text: "", filter: .collection(UUID())).isEmpty)
 
+        var mixed = papers
+        mixed[1].threadCount = 1
+        assert(ShelfStore.query(mixed,text:"",filter:.highlighted).count == 1)
+        assert(ShelfStore.query(mixed,text:"",filter:.asked).count == 2)
         let sorted = ShelfStore.query([unread, attention], text: "", filter: .all)
         assert(sorted.first?.id == attention.id, "unread papers sort after ones that were opened")
 
@@ -47,6 +51,12 @@ import Foundation
         assert(ShelfStore.createCollection(named: "课程论文") == nil, "duplicate names are refused")
         assert(ShelfStore.toggle(path: doc.path, collection: created!.id))
         assert(ShelfStore.membership(path: doc.path) == [created!.id])
+        assert(ShelfStore.setMembership(path:doc.path,collection:created!.id,included:true))
+        ShelfStore.remember(state)
+        let reopened = ShelfStore.loadMerged()
+        assert(ShelfStore.query(reopened.papers,text:"",filter:.collection(created!.id)).map(\.path) == [doc.path])
+        assert(ShelfStore.setMembership(path:doc.path,collection:created!.id,included:false))
+        assert(ShelfStore.membership(path:doc.path).isEmpty)
         assert(ShelfStore.renameCollection(id: created!.id, to: "研讨班"))
         ShelfStore.deleteCollection(id: created!.id)
         assert(ShelfStore.read().collections.isEmpty)

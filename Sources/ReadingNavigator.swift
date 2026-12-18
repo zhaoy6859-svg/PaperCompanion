@@ -131,7 +131,8 @@ final class ReadingNavigator: NSView {
         segmented.target = self
         segmented.action = #selector(switchPane)
         segmented.selectedSegment = 0
-        segmented.segmentStyle = .rounded
+        segmented.segmentStyle = .separated
+        segmented.selectedSegmentBezelColor = Folio.glow
         segmented.font = Theme.text(12, weight: .medium)
         segmented.translatesAutoresizingMaskIntoConstraints = false
         collapseButton.iconSetup("chevron.left", tip: "收起目录", target: self, action: #selector(collapse), size: 22)
@@ -144,6 +145,7 @@ final class ReadingNavigator: NSView {
 
         outlineScroll.drawsBackground = false
         outlineScroll.hasVerticalScroller = true
+        outlineScroll.scrollerStyle = .overlay
         outlineScroll.autohidesScrollers = true
         outlineScroll.borderType = .noBorder
         outlineScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -195,6 +197,7 @@ final class ReadingNavigator: NSView {
     func attach(_ pdfView: PDFView) {
         self.pdfView = pdfView
         thumbnails.pdfView = pdfView
+        thumbnails.useOverlayScrollers()
     }
 
     func selectThumbnails() {
@@ -305,7 +308,7 @@ final class PaperFindBar: NSView, NSSearchFieldDelegate {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = 10
-        layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.97).cgColor
+        layer?.backgroundColor = Folio.page.cgColor
         layer?.borderWidth = 1
         layer?.borderColor = Theme.subtleBorder.cgColor
         layer?.shadowColor = NSColor.black.cgColor
@@ -368,5 +371,17 @@ final class PaperFindBar: NSView, NSSearchFieldDelegate {
         let button = NSButton()
         button.iconSetup(symbol, tip: tip, target: self, action: action, size: 24)
         return button
+    }
+}
+
+// PDFKit creates scroll views for both the page and the thumbnail strip.
+extension NSView {
+    func useOverlayScrollers() {
+        if let scroll = self as? NSScrollView {
+            scroll.scrollerStyle = .overlay
+            scroll.autohidesScrollers = true
+            return
+        }
+        for child in subviews { child.useOverlayScrollers() }
     }
 }

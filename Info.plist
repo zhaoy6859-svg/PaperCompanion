@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>论文伴侣</string>
+	<string>Foliara</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -24,19 +24,19 @@
 	<key>CFBundleIconFile</key>
 	<string>icon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.papercompanion.app</string>
+	<string>com.papercompanion.native</string>
 	<key>CFBundleName</key>
-	<string>论文伴侣</string>
+	<string>Foliara</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.6.0</string>
+	<string>5.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>26</string>
+	<string>50</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>13.3</string>
 	<key>LSUIElement</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>
@@ -47,6 +47,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Paper Companion</string>
+	<string>© 2026 Foliara</string>
 </dict>
 </plist>

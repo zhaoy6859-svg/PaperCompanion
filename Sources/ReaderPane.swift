@@ -20,7 +20,7 @@ final class SelectionToolbar: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = 9
-        layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.97).cgColor
+        layer?.backgroundColor = Folio.page.cgColor
         layer?.borderWidth = 1
         layer?.borderColor = Theme.subtleBorder.cgColor
         layer?.shadowColor = NSColor.black.cgColor
@@ -214,8 +214,19 @@ final class HighlightOverlay: NSView {
 // MARK: - Reader
 
 final class ReaderPane: NSView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Folio.canvas.cgColor
+            hintBar.layer?.backgroundColor = Folio.page.cgColor
+        }
+    }
     let pdfView = PDFView()
     let askDock = AskDock()
+    func focusPage(_ focused: Bool, navigator: Bool) {
+        setNavigatorVisible(navigator, persist: false)
+        layoutSubtreeIfNeeded()
+    }
     private let navigator = ReadingNavigator()
     private var navigatorWidth: NSLayoutConstraint!
     private let findBar = PaperFindBar()
@@ -239,14 +250,14 @@ final class ReaderPane: NSView {
     private var translatedDestination: PDFDestination?
     private(set) var isShowingTranslation = false
     private var translationPageMap: [Int] = []
-    private let emptyView = LibraryHomeView()
-    private let readingProgress = ReadingProgressView()
+    let emptyView = LibraryHomeView()
     private let hintBar = NSView()
     private let hintLabel = NSTextField(labelWithString: "拖动框选论文里的图、表或公式，松手后提问")
 
     var onSelectionAction: ((SelectionAction, String, Int) -> Void)?
     var onRegionSelected: ((PDFPage, NSRect) -> Void)?
     var onPageChanged: ((Int) -> Void)?
+    var onVisual:((Int,CGPoint)->Void)?
     var onHighlightTapped: ((UUID) -> Void)?
     var onTranslationVisibilityChanged: ((Bool) -> Void)?
     var onTranslationLanguageChanged: ((String) -> Void)?
@@ -278,7 +289,7 @@ final class ReaderPane: NSView {
 
     private func build() {
         wantsLayer = true
-        layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        layer?.backgroundColor = Folio.canvas.cgColor
         Debug.log("reader: build start")
 
         pdfView.autoScales = true
@@ -286,7 +297,7 @@ final class ReaderPane: NSView {
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
         pdfView.pageBreakMargins = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
-        pdfView.backgroundColor = NSColor.underPageBackgroundColor
+        pdfView.backgroundColor = Folio.canvas
         pdfView.translatesAutoresizingMaskIntoConstraints = false
         navigator.attach(pdfView)
         navigator.onJump = { [weak self] destination in self?.pdfView.go(to: destination) }
@@ -312,7 +323,7 @@ final class ReaderPane: NSView {
 
         hintBar.wantsLayer = true
         hintBar.layer?.cornerRadius = 8
-        hintBar.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.95).cgColor
+        hintBar.layer?.backgroundColor = Folio.page.cgColor
         hintBar.translatesAutoresizingMaskIntoConstraints = false
         hintBar.isHidden = true
         hintLabel.font = Theme.text(11.5, weight: .medium)
@@ -329,11 +340,6 @@ final class ReaderPane: NSView {
 
         translationColumn.isHidden = true
         translationColumn.onLanguageChanged = { [weak self] in self?.onTranslationLanguageChanged?($0) }
-        translationColumn.onTypesetting = { [weak self] in self?.readingProgress.typesetting() }
-        translationColumn.onTypesettingFailure = { [weak self] in self?.readingProgress.finish() }
-        translationColumn.onFinished = { [weak self] in
-            self?.readingProgress.finish()
-        }
         translationColumn.onDocumentReady = { [weak self] document in
             guard let self else { return }
             self.translatedDocument = document
@@ -365,8 +371,6 @@ final class ReaderPane: NSView {
         navigatorWidth = navigator.widthAnchor.constraint(equalToConstant: 0)
         findBarHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
         findBarTop = findBar.topAnchor.constraint(equalTo: translationColumn.bottomAnchor)
-        askDock.frame = NSRect(x: 0, y: 0, width: 800, height: 118)
-        addSubview(askDock)
         let findWidth = findBar.widthAnchor.constraint(equalToConstant: 420)
         findWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -384,12 +388,8 @@ final class ReaderPane: NSView {
             pdfView.leadingAnchor.constraint(equalTo: navigator.trailingAnchor),
             pdfView.trailingAnchor.constraint(equalTo: trailingAnchor),
             pdfView.topAnchor.constraint(equalTo: findBar.bottomAnchor),
-            pdfView.bottomAnchor.constraint(equalTo: askDock.topAnchor),
-
-            askDock.leadingAnchor.constraint(equalTo: navigator.trailingAnchor),
-            askDock.trailingAnchor.constraint(equalTo: trailingAnchor),
-            askDock.bottomAnchor.constraint(equalTo: bottomAnchor),
-            emptyView.bottomAnchor.constraint(equalTo: askDock.topAnchor),
+            pdfView.bottomAnchor.constraint(equalTo:bottomAnchor),
+            emptyView.bottomAnchor.constraint(equalTo:bottomAnchor),
 
             translationDivider.widthAnchor.constraint(equalToConstant: 1),
             translationDivider.topAnchor.constraint(equalTo: topAnchor),
@@ -453,21 +453,14 @@ final class ReaderPane: NSView {
             emptyView.trailingAnchor.constraint(equalTo: trailingAnchor),
             emptyView.topAnchor.constraint(equalTo: topAnchor),
         ])
-        readingProgress.translatesAutoresizingMaskIntoConstraints = false
-        readingProgress.isHidden = true
-        addSubview(readingProgress)
-        NSLayoutConstraint.activate([
-            readingProgress.widthAnchor.constraint(equalToConstant: 366),
-            readingProgress.heightAnchor.constraint(equalToConstant: 104),
-            readingProgress.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-            readingProgress.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -150),
-        ])
     }
 
     // MARK: Public API
 
     func show(document: PDFDocument?, empty: Bool) {
-        readingProgress.finish()
+        fullWidth = false
+        followsWidth = true
+        fittedWidth = 0
         originalDocument = document
         translatedDocument = nil
         originalDestination = nil
@@ -475,10 +468,12 @@ final class ReaderPane: NSView {
         isShowingTranslation = false
         endFind()
         pdfView.document = document
+        pdfView.useOverlayScrollers()
+        emptyView.model.visible = empty
         emptyView.isHidden = !empty
         pdfView.isHidden = empty
         askDock.setMode(paper: !empty)
-        if empty { emptyView.reload() } else { emptyView.suspendShortcut() }
+        if empty { emptyView.reload() }
         toolbar.isHidden = true
         navigator.reload()
         setNavigatorVisible(Prefs.shared.navigatorVisible, persist: false)
@@ -517,7 +512,7 @@ final class ReaderPane: NSView {
         translationVisible = visible
         translationDivider.isHidden = true
         translationColumn.isHidden = !visible
-        translationWidth.constant = visible ? 72 : 0
+        translationWidth.constant = visible ? 50 : 0
         if animated {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
@@ -547,13 +542,10 @@ final class ReaderPane: NSView {
     }
 
     func showTranslationError(_ message: String) {
-        readingProgress.finish()
         translationColumn.showError(message)
     }
 
     func updateTranslationProgress(_ progress: (Int, Int)?) {
-        if let progress, progress.0 < progress.1 { readingProgress.translating(done: progress.0, total: progress.1) }
-        else { readingProgress.finish() }
         translationColumn.update(progress: progress)
     }
 
@@ -578,6 +570,7 @@ final class ReaderPane: NSView {
         let resumeQuery = findBar.isHidden ? nil : findBar.query
         clearFindHighlights()
         pdfView.document = target
+        pdfView.useOverlayScrollers()
         pdfView.layoutDocumentView()
         if let first = target.page(at: 0) { pdfView.go(to: first) }
         let destination = translated ? translatedDestination : originalDestination
@@ -648,6 +641,11 @@ final class ReaderPane: NSView {
         setZoom(pdfView.scaleFactor + delta)
     }
 
+    private var fullWidth = false
+    func expandToWidth() {
+        fullWidth = true
+        fitWidth()
+    }
     private var followsWidth = true
     private var fittedWidth: CGFloat = 0
     func fitWidth() {
@@ -656,7 +654,10 @@ final class ReaderPane: NSView {
         let width = page.bounds(for: pdfView.displayBox).width
         guard width > 0, pdfView.bounds.width > 20 else { return }
         pdfView.autoScales = false
-        pdfView.scaleFactor = (pdfView.bounds.width - 20) / width
+        let targetWidth = fullWidth ? pdfView.bounds.width-20 : min(840, pdfView.bounds.width-32)
+        let anchor = pdfView.currentDestination
+        pdfView.scaleFactor = max(0.2,targetWidth / width)
+        if let anchor, anchor.page?.document === pdfView.document { pdfView.go(to:anchor) }
         fittedWidth = pdfView.bounds.width
     }
 
@@ -760,6 +761,9 @@ final class ReaderPane: NSView {
                 onHighlightTapped?(highlight.id)
                 return
             }
+        }
+        if pdfView.currentSelection?.string?.isEmpty != false && !NSEvent.modifierFlags.contains(.command) {
+            onVisual?(pageIndex,pagePoint)
         }
     }
 

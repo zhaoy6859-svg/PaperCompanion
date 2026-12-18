@@ -17,6 +17,7 @@ struct ShelfPaper: Codable, Equatable, Identifiable {
     var threadCount: Int
     var collectionIDs: [UUID]
     var excerpt: String
+    var hasNotes: Bool?
 
     var filename: String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
     var fileExists: Bool { FileManager.default.fileExists(atPath: path) }
@@ -37,7 +38,7 @@ struct ShelfIndex: Codable, Equatable {
 
 enum ShelfFilter: Equatable {
     case all
-    case noted
+    case noted, highlighted, asked
     case collection(UUID)
 }
 
@@ -87,6 +88,7 @@ enum ShelfStore {
             var paper = index.papers[existing]
             paper.id = id
             paper.path = path
+            paper.hasNotes = hasNotes(state)
             paper.title = state.doc.title
             paper.pageCount = state.doc.pageCount
             paper.readingLevel = state.readingLevel?.rawValue
@@ -122,17 +124,19 @@ enum ShelfStore {
     }
 
     @discardableResult
-    static func toggle(path: String, collection id: UUID) -> Bool {
+    static func setMembership(path:String, collection id:UUID, included:Bool) -> Bool {
         var index = read()
         let path = standardized(path)
-        guard let existing = index.papers.firstIndex(where: { $0.path == path }) else { return false }
-        if index.papers[existing].collectionIDs.contains(id) {
-            index.papers[existing].collectionIDs.removeAll { $0 == id }
-        } else {
-            index.papers[existing].collectionIDs.append(id)
-        }
+        guard index.collections.contains(where:{$0.id == id}),
+              let i = index.papers.firstIndex(where:{standardized($0.path) == path}) else { return false }
+        index.papers[i].collectionIDs.removeAll { $0 == id }
+        if included {index.papers[i].collectionIDs.append(id)}
         write(index)
-        return true
+        return read() == index
+    }
+    @discardableResult
+    static func toggle(path:String, collection id:UUID) -> Bool {
+        setMembership(path:path,collection:id,included:!membership(path:path).contains(id))
     }
 
     static func createCollection(named raw: String) -> ShelfCollection? {
@@ -234,7 +238,9 @@ enum ShelfStore {
         let filtered = papers.filter { paper in
             switch filter {
             case .all: break
-            case .noted: if paper.highlightCount == 0 && paper.threadCount == 0 { return false }
+            case .highlighted: if paper.highlightCount == 0 { return false }
+            case .asked: if paper.threadCount == 0 { return false }
+            case .noted: if paper.hasNotes != true && paper.highlightCount == 0 && paper.threadCount == 0 { return false }
             case .collection(let id): if !paper.collectionIDs.contains(id) { return false }
             }
             if terms.isEmpty { return true }
@@ -330,8 +336,12 @@ enum ShelfStore {
         return !needle.isEmpty
     }
 
+    private static func hasNotes(_ state: DocState) -> Bool {
+        state.personalNotes?.isEmpty == false || state.studyNotes?.isEmpty == false
+    }
+
     static func excerpt(from state: DocState) -> String {
-        var parts: [String] = [state.doc.title]
+        var parts = [state.doc.title, String((state.personalNotes ?? "").prefix(2000)), String((state.studyNotes ?? "").prefix(1000))]
         if let first = state.doc.pages.first?.text, !first.isEmpty {
             parts.append(String(first.prefix(1600)))
         }
@@ -351,7 +361,7 @@ enum ShelfStore {
                           addedAt: state.updatedAt, lastOpenedAt: state.updatedAt, lastPage: 0,
                           pageCount: state.doc.pageCount, readingLevel: state.readingLevel?.rawValue,
                           highlightCount: state.highlights.count, threadCount: state.threads.count,
-                          collectionIDs: [], excerpt: excerpt(from: state))
+                          collectionIDs: [], excerpt: excerpt(from: state), hasNotes: hasNotes(state))
     }
 
     private static func normalizeName(_ raw: String) -> String {

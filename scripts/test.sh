@@ -18,7 +18,7 @@ SWIFT="swiftc -target $TARGET -sdk $SDK"
 
 echo "▸ conversation memory and answer length"
 $SWIFT \
-  Sources/Models.swift Sources/ConversationMemory.swift Sources/ChatEngine.swift \
+  Sources/Models.swift Sources/ConversationMemory.swift Sources/ChatEngine.swift Sources/Store.swift Sources/Shelf.swift Sources/Evidence.swift Sources/Literature.swift \
   tests/ConversationMemoryTests.swift -o "$OUT/memory"
 "$OUT/memory"
 
@@ -42,7 +42,7 @@ if [ -n "$XELATEX" ]; then
   echo "▸ reading pdf ($XELATEX)"
   $SWIFT -framework AppKit -framework PDFKit \
     Sources/Models.swift Sources/ConversationMemory.swift Sources/PaperLayout.swift \
-    Sources/TranslationTeX.swift Sources/LearningReport.swift Sources/Theme.swift \
+    Sources/TranslationTeX.swift Sources/LearningReport.swift Sources/FolioTokens.swift Sources/Theme.swift \
     Sources/ReadingNavigator.swift tests/ReadingPDFTests.swift -o "$OUT/reading"
   "$OUT/reading"
 else
@@ -56,3 +56,7 @@ $SWIFT -framework AppKit -framework PDFKit \
 "$OUT/literature"
 
 echo "✓ tests passed"
+
+if command -v node >/dev/null 2>&1; then
+  node tests/ResearchStudioTests.js
+fi

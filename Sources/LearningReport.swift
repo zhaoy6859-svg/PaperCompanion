@@ -33,7 +33,7 @@ enum LearningReport {
         \definecolor{ink}{HTML}{565F9C}
         \hypersetup{colorlinks=true,linkcolor=ink,urlcolor=ink}
         \pagestyle{fancy}\fancyhf{}
-        \fancyhead[L]{\small\color{ink}论文伴侣 · 学习报告}
+        \fancyhead[L]{\small\color{ink}Foliara · 学习报告}
         \fancyfoot[C]{\small\thepage}
         \setlength{\parindent}{0pt}
         \setlength{\parskip}{7pt}
@@ -71,7 +71,7 @@ enum LearningReport {
         return exportSource(source(state: state, summary: summary), to: url)
     }
 
-    static func exportSource(_ source: String, to url: URL) -> (pdf: URL?, message: String) {
+    static func exportSource(_ source: String, to url: URL, images:[String:Data] = [:]) -> (pdf: URL?, message: String) {
         do { try source.write(to: url, atomically: true, encoding: .utf8) }
         catch { return (nil, "导出失败：" + error.localizedDescription) }
         let engines = ["/Library/TeX/texbin/xelatex", "/opt/homebrew/bin/xelatex", "/usr/local/bin/xelatex"]
@@ -82,6 +82,9 @@ enum LearningReport {
         do {
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: work) }
+            for (name,data) in images where name.range(of:#"^pc-\d+-\d+\.png$"#,options:.regularExpression) != nil {
+                try data.write(to:work.appendingPathComponent(name))
+            }
             let input = work.appendingPathComponent("report.tex")
             try FileManager.default.copyItem(at: url, to: input)
             let logURL = work.appendingPathComponent("compile.txt")

@@ -3,45 +3,14 @@ import AppKit
 // MARK: - Palette
 
 enum Theme {
-    static let sidebarBackground = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 0.13, alpha: 1)
-            : NSColor(calibratedRed: 0.96, green: 0.95, blue: 0.93, alpha: 1)
-    }
-
-    static let cardBackground = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 0.19, alpha: 1)
-            : NSColor.white
-    }
-
-    static let accent = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedRed: 0.62, green: 0.65, blue: 0.94, alpha: 1)
-            : NSColor(calibratedRed: 0.34, green: 0.38, blue: 0.65, alpha: 1)
-    }
-
-    /// Signature fill for the one primary action. Dark enough for white type in both appearances.
-    static let cta = NSColor(calibratedRed: 0.28, green: 0.31, blue: 0.66, alpha: 1)
-    static let subtleBorder = NSColor.separatorColor.withAlphaComponent(0.55)
-
-    static let paperBackground = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 0.115, alpha: 1)
-            : NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.96, alpha: 1)
-    }
-
-    static let paperHeader = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 0.16, alpha: 1)
-            : NSColor(calibratedRed: 0.96, green: 0.95, blue: 0.93, alpha: 1)
-    }
-
-    static let hairline = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 1, alpha: 0.08)
-            : NSColor(calibratedWhite: 0, alpha: 0.08)
-    }
+    static let sidebarBackground = Folio.canvas
+    static let cardBackground = Folio.page
+    static let accent = Folio.accent
+    static let cta = Folio.accent
+    static let subtleBorder = Folio.hairline
+    static let paperBackground = Folio.canvas
+    static let paperHeader = Folio.canvas
+    static let hairline = Folio.hairline
 
     static func mono(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         NSFont.monospacedSystemFont(ofSize: size, weight: weight)
@@ -51,11 +20,9 @@ enum Theme {
         NSFont.systemFont(ofSize: size, weight: weight)
     }
 
-    /// Serif display face. Chinese falls through to the system Songti cascade, which suits a reading app.
+    /// System display face.
     static func display(_ size: CGFloat, weight: NSFont.Weight = .semibold) -> NSFont {
-        let base = NSFont.systemFont(ofSize: size, weight: weight)
-        let descriptor = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
-        return NSFont(descriptor: descriptor, size: size) ?? base
+        text(size, weight:weight)
     }
 
     static func paragraph(spacing: CGFloat = 5, lineSpacing: CGFloat = 4.5, before: CGFloat = 0) -> NSParagraphStyle {
@@ -100,10 +67,10 @@ final class SeparatorLine: NSView {
 
 /// Capsule button used for quick asks and small inline actions.
 final class PillButton: NSButton {
-    var fillColor: NSColor = NSColor.labelColor.withAlphaComponent(0.06) {
+    var fillColor: NSColor = Folio.glow.withAlphaComponent(0.17) {
         didSet { updateAppearance() }
     }
-    var textColor: NSColor = .secondaryLabelColor {
+    var textColor: NSColor = Folio.secondary {
         didSet { updateAppearance() }
     }
 
@@ -114,7 +81,7 @@ final class PillButton: NSButton {
         bezelStyle = .inline
         font = Theme.text(11.5, weight: .medium)
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = 13
         setButtonType(.momentaryChange)
         translatesAutoresizingMaskIntoConstraints = false
         heightAnchor.constraint(equalToConstant: 26).isActive = true
@@ -167,10 +134,17 @@ extension NSButton {
     static func text(_ title: String, target: AnyObject?, action: Selector, symbol: String? = nil) -> NSButton {
         let button = NSButton(title: title, target: target, action: action)
         button.bezelStyle = .rounded
+        button.wantsLayer = true
+        button.isBordered = false
+        button.layer?.cornerRadius = 14
+        button.layer?.backgroundColor = Folio.glow.withAlphaComponent(0.16).cgColor
+        button.contentTintColor = Folio.ink
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: button.intrinsicContentSize.width + (symbol == nil ? 16 : 36)).priority(.defaultHigh).isActive = true
         button.controlSize = .regular
         button.font = Theme.text(12, weight: .medium)
         if let symbol {
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            button.imageHugsTitle = true
             button.imagePosition = .imageLeading
         }
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -319,5 +293,12 @@ final class TextPane: NSView {
         if let clip = scrollView.contentView as NSClipView? {
             scrollView.reflectScrolledClipView(clip)
         }
+    }
+}
+
+extension NSLayoutConstraint {
+    func priority(_ value: NSLayoutConstraint.Priority) -> NSLayoutConstraint {
+        priority = value
+        return self
     }
 }

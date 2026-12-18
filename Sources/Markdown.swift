@@ -3,9 +3,9 @@ import AppKit
 /// A small, fast Markdown renderer tuned for chat answers.
 /// Supports fenced code, headings, lists, quotes, rules, and inline bold / italic / code / links.
 enum Markdown {
-    static func render(_ text: String, baseSize: CGFloat = 13.5, color: NSColor = .labelColor) -> NSAttributedString {
+    static func render(_ text: String, baseSize: CGFloat = 13.5, color: NSColor = Folio.ink) -> NSAttributedString {
         let out = NSMutableAttributedString()
-        let baseFont = NSFont.systemFont(ofSize: baseSize)
+        let baseFont = Theme.display(baseSize,weight:.regular)
         let monoFont = NSFont.monospacedSystemFont(ofSize: baseSize - 1, weight: .regular)
 
         let normal: [NSAttributedString.Key: Any] = [
@@ -72,7 +72,7 @@ enum Markdown {
             if let heading = headingLevel(line) {
                 let size: CGFloat = heading.level == 1 ? baseSize + 3 : (heading.level == 2 ? baseSize + 1.5 : baseSize + 0.5)
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+                    .font: Theme.display(size,weight:.semibold),
                     .foregroundColor: color,
                     .paragraphStyle: paragraph(spacing: 4, lineSpacing: 3, before: heading.level == 1 ? 8 : 6),
                 ]
@@ -156,7 +156,8 @@ enum Markdown {
             } else if let range = Range(match.range(at: 2), in: text) ?? Range(match.range(at: 3), in: text) {
                 var bold = attrs
                 let size = (attrs[.font] as? NSFont)?.pointSize ?? baseSize
-                bold[.font] = NSFont.systemFont(ofSize: size, weight: .semibold)
+                bold[.foregroundColor] = Folio.accent
+                bold[.font] = Theme.display(size,weight:.semibold)
                 result.append(NSAttributedString(string: String(text[range]), attributes: bold))
             } else if let range = Range(match.range(at: 4), in: text) {
                 var italic = attrs
@@ -165,7 +166,7 @@ enum Markdown {
             } else if let label = Range(match.range(at: 5), in: text), let target = Range(match.range(at: 6), in: text) {
                 var link = attrs
                 link[.link] = String(text[target])
-                link[.foregroundColor] = NSColor.linkColor
+                link[.foregroundColor] = Folio.accent
                 result.append(NSAttributedString(string: String(text[label]), attributes: link))
             }
             cursor = match.range.location + match.range.length

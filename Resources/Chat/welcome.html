@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:">
+<link rel="stylesheet" href="welcome.css"></head>
+<body>
+<div id="art" aria-hidden="true"><div class="halo"></div></div>
+<div class="signature">Foliara<small>READ DEEPLY　·　THINK FREELY</small></div>
+<main hidden>
+<section id="start">
+<div class="eyebrow"><i></i> F O L I A R A</div>
+<h1>欢迎来到 <em>Foliara</em></h1>
+<p class="intro">你的私人科研空间。</p>
+<button class="choice" id="local"><b><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="3"/><path d="M12 17v3m-4 0h8m-7-9 3-3 3 3-3 3z"/></svg></b><span>在这台 Mac 上运行<small>私密、离线、无需订阅。首次使用需下载模型。</small></span></button>
+<button class="choice" id="external"><b><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><path d="M13 13l8 8m-4-4 3-3m-1 5 2-2"/><circle cx="8" cy="8" r="1"/></svg></b><span>使用自己的模型<small>连接已有的 API Key 或本地模型服务。</small></span></button>
+<button class="choice" id="basic"><b><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg></b><span>使用内置模型<small id="basicText" aria-live="polite">Qwen3 0.6B · 免配置、免下载，离线翻译与问答。</small></span></button>
+<footer>稍后可在 Foliara 菜单的「运行模式」中更改。</footer>
+</section>
+<section hidden id="setup">
+<button id="back">‹　返回</button>
+<h2>选择本机模型</h2><p id="device"></p>
+<div id="models"></div>
+<div id="status" aria-live="polite"></div>
+<div id="track" hidden><div></div></div>
+<button id="download">下载并启动</button>
+<footer>模型来自 Qwen 官方 ModelScope 仓库。下载后可离线推理，空闲 5 分钟释放内存。联网检索仍需要网络。</footer>
+</section>
+</main>
+<button hidden id="skip">进入 Foliara　→</button>
+<button hidden id="dismiss">取消</button>
+<script src="vendor/three/three.min.js"></script><script src="flight.js"></script><script src="welcome.js"></script>
+</body></html>

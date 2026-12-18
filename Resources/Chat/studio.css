@@ -1,0 +1,39 @@
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--wash:color-mix(in srgb,var(--page) 70%,transparent);--blue:#456779;--gold:#926120}
+@media(prefers-color-scheme:dark){:root{--blue:#a7cadd;--gold:#efc080}}
+body{margin:0;background:var(--wash);color:var(--ink);font:14px/1.55 -apple-system,sans-serif;height:100vh;display:flex;flex-direction:column}
+header,footer,.line,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{padding:10px 22px;flex-wrap:nowrap}header{border-bottom:1px solid var(--hairline)}footer{border-top:1px solid var(--hairline);color:var(--secondary);font-size:12px}
+header:empty,footer:empty{display:none}
+main{overflow:auto;flex:1;padding:20px 26px;scroll-behavior:smooth}
+h1,h2,h3,p{margin:0}h1{font:600 30px/1.4 'Songti SC',serif}h2{font-size:19px}h3{font-size:15px}small,.hint{color:var(--secondary);font-size:12px}
+button,input,textarea,select{font:inherit;color:inherit;border:0;background:none}
+button,select{cursor:pointer;border-radius:22px;padding:7px 13px;font-weight:500;white-space:nowrap}
+button:hover,button:focus-visible,select,.soft{background:var(--well)}
+button:disabled{opacity:.45;cursor:default}button:active{transform:scale(.98)}
+input,textarea{background:var(--wash);border:1px solid var(--hairline);border-radius:13px;padding:10px 13px;min-width:0;width:100%}
+textarea{resize:vertical}input:focus,textarea:focus{outline:2px solid var(--glow)}
+.primary,.primary:hover{background:var(--glow);color:#382715}.active,.active:hover{color:var(--gold);background:var(--page);box-shadow:0 2px 9px #472b1612}
+.link{color:var(--blue);padding:4px 6px}.space{flex:1}.cut{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.grow{flex:1;min-width:0}
+nav{background:color-mix(in srgb,var(--well) 74%,transparent);border-radius:25px;gap:1px;padding:3px;flex-wrap:nowrap}nav button{font-size:13px}
+section{margin:0 auto 18px;max-width:980px}
+.row{padding:15px 4px;border-bottom:1px solid var(--hairline);overflow-wrap:anywhere}
+.row h3{margin:4px 0}.row .hint{margin:3px 0}
+.tag{font-size:12px;color:var(--gold);font-weight:600}
+.card{background:var(--wash);border-radius:21px;padding:18px 20px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{font-size:13px;display:block}label input,label select{margin-top:5px;width:100%}input[type=checkbox]{width:auto;margin:0 6px 0 0;accent-color:var(--accent)}
+summary{cursor:pointer;font-weight:550;padding:7px 0}details{margin-top:8px}details p{margin:8px 0}
+dialog{background:var(--page);color:var(--ink);border:none;border-radius:26px;width:min(580px,94%);max-height:90vh;box-shadow:0 14px 50px #18130822;padding:22px 26px}
+dialog::backdrop{background:#20232838;backdrop-filter:blur(6px)}
+blockquote{font:16px/1.65 Georgia,serif;margin:14px 0;border-left:2px solid var(--glow);padding-left:14px;overflow-wrap:anywhere}
+table{border-collapse:separate;border-spacing:0;font-size:13px;text-align:left}th,td{min-width:166px;max-width:230px;background:var(--page);padding:12px;border-bottom:1px solid var(--hairline);vertical-align:top;overflow-wrap:anywhere}td:first-child,th:first-child{position:sticky;left:0;width:192px;background:var(--canvas);z-index:1}
+td button{padding:0;white-space:normal;text-align:left;border-radius:6px}td small{display:block;color:var(--blue);margin-top:6px}
+canvas{width:100%;height:300px;cursor:grab;display:block;background:radial-gradient(ellipse at 50% 10%,#edc68844,transparent 70%),linear-gradient(120deg,#a8c6d244,#93a38e20);border-radius:24px}
+.article{max-width:780px;line-height:1.85;font-size:16px}.article h2{margin:22px 0 9px}.article p{margin:10px 0}
+.progress{width:13px;height:13px;border:2px solid var(--glow);border-bottom-color:transparent;border-radius:50%;animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+@media(max-width:780px){main{padding:15px}header{padding:8px;gap:3px}nav button{padding:6px 8px}button{padding:6px 9px}.hero{padding:20px 12px}h1{font-size:24px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
+
+main>.line+.line{margin-top:9px}
+.card textarea{margin:6px 0}

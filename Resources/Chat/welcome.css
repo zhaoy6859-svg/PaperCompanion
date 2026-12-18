@@ -1,0 +1,51 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;overflow:hidden;background:radial-gradient(ellipse at 24% 67%,#417878 0,#183e49 36%,#0c2633 68%,#091d2b);font:15px -apple-system,sans-serif;color:#16333a;display:flex;align-items:center;justify-content:flex-end}
+body:before{content:'';position:absolute;inset:0;background:linear-gradient(119deg,#071c2a 6%,transparent 46%,#17384755);pointer-events:none}
+#art{position:absolute;inset:0 46% 0 0;mask-image:linear-gradient(90deg,#000 89%,transparent 100%)}
+.halo{position:absolute;inset:4% 1% 9%;background:radial-gradient(ellipse,#f9c37430,transparent 68%);pointer-events:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.signature{position:absolute;left:0;bottom:7%;width:54%;text-align:center;color:#f5e1b0;font:italic 32px Georgia;pointer-events:none}
+.signature small{display:block;font:500 9px -apple-system;letter-spacing:2.6px;margin-top:10px;color:#f2ead5bc}
+main{position:relative;width:45%;margin-right:3.2%;border-radius:34px;padding:clamp(26px,5.8vh,44px) 3.6%;background:linear-gradient(145deg,#fffdf5,#f7f7f3 64%,#e6efed);box-shadow:inset 0 1px 0 #fff,0 24px 66px #021a2855;max-height:94vh;overflow:auto;scrollbar-width:none;animation:reveal .8s both cubic-bezier(.21,.75,.14,1) .24s}
+@keyframes reveal{from{opacity:.99;transform:translateY(6px) scale(.97)}}
+.eyebrow{display:flex;align-items:center;gap:12px;font-size:10px;letter-spacing:2px;color:#a07331;font-weight:650}
+.eyebrow i{height:1px;width:28px;background:#c19656}
+h1{font:600 clamp(30px,3.7vw,40px) 'Songti SC',serif;letter-spacing:1px;margin:16px 0 4px}
+em{font:italic 1.12em Georgia;letter-spacing:-2px}
+.intro{margin:0 0 28px;color:#546a6b;letter-spacing:.7px;font-size:16px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;transition:transform .22s,box-shadow .22s}
+button:focus-visible{outline:3px solid #c78932;outline-offset:2px}
+.choice{width:100%;display:flex;align-items:center;gap:14px;border-radius:20px;margin:12px 0;padding:17px 15px;text-align:left;background:#ffffffeb;box-shadow:0 3px 12px #1741300a,0 0 0 1px #16383e0a;font-size:16px;font-weight:600}
+.choice:after{content:'›';margin-left:auto;font:23px Georgia;opacity:.64}
+.choice:hover,#download:hover{transform:translateY(-2px);box-shadow:0 7px 18px #14353a26}
+.choice b{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:#e6f1ec;color:#245657}
+svg{width:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.choice small{display:block;font-size:12px;font-weight:400;margin-top:5px;color:#607477;line-height:1.55}
+#local,#download{background:linear-gradient(125deg,#16444a,#24615c);color:white}
+#local b{background:#ffffff1c;color:#ffdd9c}#local small{color:#d6e7e3}
+#basic b{background:#f7edda;color:#906026}
+footer{color:#667875;font-size:12px;text-align:center;margin-top:24px;line-height:1.65}
+#back{padding:0;color:#667875;font-size:13px}
+h2{font:600 29px 'Songti SC',serif;margin:12px 0 4px}
+#device{font-size:13px;color:#526964;margin:0 0 16px}
+#models{display:grid;gap:7px}
+#models button{border:1px solid #dae5df;background:#fff9;border-radius:14px;display:flex;align-items:center;gap:9px;padding:12px;text-align:left;font-size:14px;font-weight:550}
+#models button:before{content:'';width:12px;height:12px;border:1px solid #b3c5c1;border-radius:50%}
+#models button[aria-checked=true]{background:#e2efe8;border-color:#75a298}
+#models button[aria-checked=true]:before{background:#22605c;box-shadow:inset 0 0 0 3px white;border-color:#22605c}
+#models small{font-size:11px;color:#536962;margin-left:auto;font-weight:400}
+#models i{font:500 11px -apple-system;color:#915b16}
+#status{font-size:13px;line-height:1.5;margin-top:15px;overflow-wrap:anywhere}
+#track{margin-top:10px;border-radius:4px;height:5px;background:#bedbd5;overflow:hidden}
+#track div{height:100%;background:#248577}
+#download{border-radius:22px;width:100%;height:44px;margin-top:16px;font-weight:600}
+#setup footer{margin-top:14px;text-align:left}
+button:disabled{opacity:.54;cursor:default}
+#dismiss,#skip{position:absolute;left:24px;bottom:20px;color:#ffedc9;font-size:13px}
+body.splash{background:radial-gradient(ellipse at 50% 60%,#376e6e,#102e3b 60%,#081d2b)}
+.splash #art{inset:0;mask-image:none}.splash .signature{width:100%;font-size:39px;animation:reveal .9s both}
+@media(max-height:555px){main{padding-block:20px}.choice{padding-block:11px}.intro{margin-bottom:16px}footer{margin-top:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#back{border-radius:12px;padding:5px 9px;margin:-5px -9px}#back:hover{background:#e2efe8}

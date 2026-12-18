@@ -1,9 +1,9 @@
 #!/bin/sh
-# Build 论文伴侣.app from Sources/*.swift — no Xcode project required.
+# Build Foliara.app from Sources/*.swift — no Xcode project required.
 set -e
 cd "$(dirname "$0")"
 
-APP_NAME="论文伴侣"
+APP_NAME="Foliara"
 BUNDLE="build/$APP_NAME.app"
 BIN="build/PaperCompanion"
 
@@ -23,10 +23,31 @@ swiftc -O \
 echo "▸ assembling bundle"
 cp "$BIN" "$BUNDLE/Contents/MacOS/PaperCompanion"
 cp Info.plist "$BUNDLE/Contents/Info.plist"
+# Remove artwork from incremental builds made before Warm Folio.
+rm -rf "$BUNDLE/Contents/Resources/Companion"
+rm -f "$BUNDLE/Contents/Resources/Atlas.png"
 if [ -d Resources ]; then ditto Resources "$BUNDLE/Contents/Resources"; fi
 if [ -f icon.icns ]; then cp icon.icns "$BUNDLE/Contents/Resources/icon.icns"; fi
 
+sh scripts/inference.sh "$BUNDLE"
+sh scripts/bundle-model.sh "$BUNDLE"
+
 echo "▸ signing (ad-hoc)"
-codesign --force --sign - --timestamp=none "$BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign - --timestamp=none "$BUNDLE"
+codesign --verify --strict --deep "$BUNDLE"
 
 echo "✓ $BUNDLE"
+
+# The existing macOS workflow archives the localized bundle and expects its PDF icon.
+# Keep the compatibility copy separate from the DMG and ZIP.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    test -s "$BUNDLE/Contents/Resources/Models/Qwen3-0.6B-Q8_0.gguf"
+    test -x "$BUNDLE/Contents/Resources/Inference/llama-server"
+    test -s "$BUNDLE/Contents/Resources/Chat/welcome.html"
+    legacy="build/论文伴侣.app"
+    ditto "$BUNDLE" "$legacy"
+    mkdir -p "$legacy/Contents/Resources/Companion/poses"
+    sips -s format png -Z 256 icon.icns --out "$legacy/Contents/Resources/Companion/poses/pdf.png" >/dev/null
+    codesign --force --sign - --timestamp=none "$legacy"
+    codesign --verify --strict --deep "$legacy"
+fi

@@ -22,7 +22,7 @@ enum TranslationTeX {
         \usepackage{fancyhdr}
         \usepackage{hyperref}
         \usepackage{enumitem}
-        \usepackage{booktabs}
+        \usepackage{booktabs,graphicx}
         \usepackage{array}
         \definecolor{ink}{HTML}{565F9C}
         \hypersetup{colorlinks=true,linkcolor=ink,urlcolor=ink}
@@ -57,14 +57,20 @@ enum TranslationTeX {
             source = source.replacingOccurrences(of: "\\begin{document}", with: "\\setlength{\\columnsep}{18pt}\n\\begin{document}")
         }
         let spanningFloats = layout.columns == 2
+        var credits = [String]()
         for key in pages.keys.sorted() {
             // Invisible PDF bookmarks retain provenance without inserting page headings.
             source += "\\pdfbookmark[1]{pc-source-\(key)}{pc-source-\(key)}\n"
-            let content = pages[key] ?? ""
-            let rendered = body(content, spanningFloats: spanningFloats)
+            let display = ReadingPage(pages[key] ?? "",page:key,pages:pages)
+            let content = display.text
+            let rendered = body(content, spanningFloats: spanningFloats, page:key)
             if content.unicodeScalars.contains(where: { (0x0600...0x06FF).contains($0.value) }) {
                 source += "\\begin{RTL}\n" + rendered + "\\end{RTL}\n"
             } else { source += rendered }
+            for line in display.imprint where line.contains("doi.org/") && !credits.contains(line) { credits.append(line) }
+        }
+        if !credits.isEmpty {
+            source += "\n\\par{\\footnotesize\\color{gray}" + escape(credits[0]) + "\\par}\n"
         }
         source += "\\end{document}\n"
         return source
@@ -94,7 +100,7 @@ enum TranslationTeX {
 
     /// Markdown + math to LaTeX body.
     /// `spanningFloats` places wide tables and figure notes across both columns.
-    static func body(_ markdown: String, spanningFloats: Bool = false) -> String {
+    static func body(_ markdown: String, spanningFloats: Bool = false, page:Int? = nil) -> String {
         var output = ""
         var paragraph: [String] = []
         var displayMath: [String] = []
@@ -197,6 +203,17 @@ enum TranslationTeX {
                 continue
             }
 
+            let label = figureCaption(line) ?? line
+            if let page, let match = label.range(of:#"^(?:图|Fig(?:ure)?\.?)\s*\d+[.:：。]"#,options:[.regularExpression,.caseInsensitive]) {
+                flush()
+                let n = label[match].filter(\.isNumber)
+                let name = "pc-\(page)-\(n).png"
+                let env = spanningFloats ? "figure*":"figure"
+                output += "\\begin{\(env)}[htbp]\\centering\n"
+                output += "\\IfFileExists{\(name)}{\\includegraphics[width=0.94\\linewidth,height=.55\\textheight,keepaspectratio]{\(name)}\\par}{\\small 见原文第 \(page+1) 页\\par}\n"
+                output += "\\small " + inline(label) + "\\end{\(env)}\n"
+                continue
+            }
             if let caption = figureCaption(line) {
                 flush()
                 output += figureNote(caption, spanning: spanningFloats)
@@ -288,6 +305,21 @@ enum TranslationTeX {
 
     // MARK: - Tables
 
+    private static func tableMath(_ value:String)->String {
+        guard !value.contains("$"), !value.contains("\\"),
+              let re = try? NSRegularExpression(pattern:#"([A-Za-z]+\d*)\s*=\s*\(([A-Za-z0-9 .+−\-]+)\)\s*/\s*\(([A-Za-z0-9 .+−\-]+)\)"#) else {return value}
+        let input = value as NSString
+        let output = NSMutableString(string:value)
+        func operand(_ s:String)->String {
+            s.replacingOccurrences(of:"−",with:"-").replacingOccurrences(of:#"([A-Za-z]+)(\d+)"#,with:"$1_{$2}",options:.regularExpression)
+        }
+        for m in re.matches(in:value,range:NSRange(location:0,length:input.length)).reversed() {
+            let t = (1...3).map{operand(input.substring(with:m.range(at:$0)))}
+            output.replaceCharacters(in:m.range,with:"$\\displaystyle \(t[0])=\\frac{\(t[1])}{\(t[2])}$")
+        }
+        return output as String
+    }
+
     /// Parses a Markdown table. Wide tables span the page when the document is two-column.
     /// Cells wrap. The grid is never scaled down with \\resizebox.
     static func table(_ lines: [String], spanning: Bool = false) -> String? {
@@ -309,15 +341,20 @@ enum TranslationTeX {
         func rowTeX(_ cells: [String]) -> String {
             var padded = cells
             while padded.count < columns { padded.append("") }
-            return padded.prefix(columns).map { inline($0) }.joined(separator: " & ") + " \\\\"
+            return padded.prefix(columns).map { inline(tableMath($0)) }.joined(separator: " & ") + " \\\\"
         }
 
         let longest = ([header] + bodyRows).flatMap { $0 }.map(\.count).max() ?? 0
         let wide = columns >= 4 || longest > 42
         let useSpan = spanning && wide
         let measure = useSpan ? "\\textwidth" : "\\linewidth"
-        let width = "\\dimexpr(\(measure)-" + String(columns * 2) + "\\tabcolsep)/" + String(max(1, columns)) + "\\relax"
-        let spec = String(repeating: ">{\\raggedright\\arraybackslash}p{\(width)}", count: columns)
+        let weights = (0..<columns).map { i -> Int in
+            let n = ([header]+bodyRows).map { i < $0.count ? $0[i].count:0 }.max() ?? 0
+            return max(10,min(48,Int(sqrt(Double(n))*3)))
+        }
+        let spec = weights.map { w in
+            ">{\\raggedright\\arraybackslash}p{\\dimexpr(\(measure)-\(columns*2)\\tabcolsep)*\(w)/\(weights.reduce(0,+))\\relax}"
+        }.joined()
         var grid = "\\begin{tabular}{" + spec + "}\n"
         grid += "\\toprule\n" + rowTeX(header) + "\n\\midrule\n"
         for row in bodyRows { grid += rowTeX(row) + "\n" }

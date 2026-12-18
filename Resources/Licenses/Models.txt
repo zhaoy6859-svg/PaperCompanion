@@ -1,0 +1,5 @@
+Qwen3-0.6B-Q8_0.gguf
+Copyright 2025 The Qwen Team, Alibaba Group.
+Unmodified Q8_0 weights from https://modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF
+Apache License 2.0, see Qwen3.txt.
+SHA-256 9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031

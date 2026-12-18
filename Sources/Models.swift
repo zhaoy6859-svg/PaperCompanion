@@ -74,6 +74,8 @@ struct AskThread: Codable, Identifiable {
     var imageFile: String?
     var highlightID: UUID?
 
+    // Exact excerpts of the labelled PDF passages included in this answer's request.
+    var sentPassages:[Int:String]?
     var shortQuote: String {
         guard let quote, !quote.isEmpty else { return "" }
         let flat = quote.replacingOccurrences(of: "\n", with: " ")
@@ -136,6 +138,8 @@ struct DocState: Codable {
     var conversationMemory: ConversationMemory?
     var readingLevel: ReadingLevel?
     var studyNotes: String?
+    var personalNotes: String?
+    var manualScale: Double?
     var translationCaches: [String: [Int: String]]?
     var translationTarget: String = ""
     var updatedAt: Date = Date()
@@ -167,5 +171,50 @@ enum ReadingLevel: String, Codable, CaseIterable {
         case .intermediate: return "用户了解基础。简要补充本文特有的概念，重点解释方法步骤、推理链和证据，避免重复基础常识。"
         case .advanced: return "用户比较熟悉。重点讨论创新、假设、推导、证据强度、局限与可复现性，可以使用专业术语。"
         }
+    }
+}
+
+/// Derive a display copy only. Keep the original model output intact for recovery.
+struct ReadingPage {
+    var text: String
+    var imprint = [String]()
+    init(_ raw:String, page:Int, pages:[Int:String] = [:]) {
+        var lines = raw.components(separatedBy:"\n")
+        func matches(_ line:String,_ pattern:String)->Bool {
+            line.range(of:pattern,options:[.regularExpression,.caseInsensitive]) != nil
+        }
+        if page > 0 {
+            func key(_ line:String)->String {
+                let title = line.components(separatedBy:CharacterSet(charactersIn:"：:")).last ?? line
+                return title.replacingOccurrences(of:#"\s*\d{3,6}\s*$"#,with:"",options:.regularExpression)
+                    .replacingOccurrences(of:"米",with:"m").lowercased().filter { $0.isNumber || $0.isLetter }
+            }
+            let heads = pages.filter { $0.key != page && $0.key > 0 }.values.flatMap {
+                $0.prefix(300).split(separator:"\n").prefix(2).map {key(String($0))}
+            }
+            for i in lines.indices.prefix(5) {
+                let line = lines[i].trimmingCharacters(in:.whitespaces)
+                if line.isEmpty {continue}
+                let name = key(line)
+                let byline = matches(line,#"^(?:#*\s*)?(?:\d+\s+)?(?:[A-Z]\.\s*[A-Za-z-]+(?:\s*(?:和|&|and|et al\.)\s*(?:[A-Z]\.\s*[A-Za-z-]+)?)?|[\p{Han}]{2,4}[和与][\p{Han}]{2,4})\s*[:：]"#)
+                guard line.count < 150, byline || (line.hasPrefix("# ") && name.count >= 9 && heads.contains(name)) else { break }
+                imprint.append(line); lines[i] = ""
+            }
+        }
+        if let last = lines.lastIndex(where:{ !$0.trimmingCharacters(in:.whitespaces).isEmpty }) {
+            let line = lines[last]
+            if line.count < 230, matches(line,#"(https?://(dx\.)?doi\.org/|doi\s*[:：]\s*)10\.\d{4,9}/"#),
+               let range = line.range(of:#"\b(\d{2,6})\s*[-–—]\s*(\d{2,6})\s*[,，]\s*(19|20)\d\d\b"#,options:.regularExpression) {
+                let nums = line[range].split(whereSeparator:{ !$0.isNumber }).compactMap { Int($0) }
+                if nums.count == 3, nums[0] <= nums[1], nums[1]-nums[0] < 500 {
+                    let number = String(nums[0]+page)
+                    for i in lines.indices where lines[i].trimmingCharacters(in:.whitespaces) == number && nums[0]+page <= nums[1] {
+                        imprint.append(lines[i]); lines[i] = ""
+                    }
+                    imprint.append(line); lines[last] = ""
+                }
+            }
+        }
+        text = lines.joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
     }
 }

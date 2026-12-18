@@ -23,20 +23,63 @@ enum Debug {
 // MARK: - App delegate
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var welcome:Welcome?
+    private var pendingOpen: URL?
     private var mainWindow: MainWindowController!
     private var settingsWindow: SettingsWindowController?
     private var shelfMenu: NSMenu?
 
+    func applicationWillTerminate(_ notification:Notification) { welcome?.cancel();LocalInference.shared.shutdown();mainWindow?.flushNotes() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["PAPER_COMPANION_PREFS_SUITE"] == nil {
+            let previous = (UserDefaults.standard.persistentDomain(forName: "com.papercompanion.app") ?? [:])
+                .merging(UserDefaults.standard.persistentDomain(forName:"com.papercompanion.studio") ?? [:]) { _, newer in newer }
+                .merging(UserDefaults.standard.persistentDomain(forName:"com.papercompanion.folio") ?? [:]) { _, newer in newer }
+            let keys = ["providerID", "model", "baseURL", "providerConfigs", "translationLanguage", "translationPrompt", "visionEnabled", "reasoningEffort","Literature.ZoteroData","answerDetail","navigatorVisible"]
+            UserDefaults.standard.register(defaults: previous.filter { keys.contains($0.key) })
+        }
         Store.prepare()
+        if CommandLine.arguments.contains("--snapshot") || CommandLine.arguments.contains("--frames") {
+            enterLibrary()
+        } else {
+            let startupMenu=NSMenu()
+            let item=NSMenuItem()
+            item.submenu=NSMenu()
+            item.submenu?.addItem(withTitle:"退出 Foliara",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+            startupMenu.addItem(item);NSApp.mainMenu=startupMenu
+            showWelcome()
+        }
+    }
+
+    @MainActor @objc private func showWelcome(){
+        if let welcome {welcome.front();return}
+        let controller=Welcome()
+        welcome=controller
+        controller.show(startup:mainWindow==nil){[weak self] mode in
+            guard let self else{return}
+            self.welcome=nil
+            if mode=="cancel" {return}
+            if mode != "continue" {Prefs.shared.launchMode=mode}
+            if !Prefs.shared.managed {LocalInference.shared.shutdown()}
+            if self.mainWindow==nil {self.enterLibrary()} else {
+                self.mainWindow.settingsDidChange()
+                self.mainWindow.keyDidLoad()
+                self.mainWindow.showWindow(nil)
+            }
+            if mode=="external" {self.showSettings()}
+        }
+    }
+
+    private func enterLibrary(){
         buildMenu()
-        var startup: URL?
+        var startup = pendingOpen
         if let index = CommandLine.arguments.firstIndex(of: "--doc"), index + 1 < CommandLine.arguments.count {
             startup = URL(fileURLWithPath: CommandLine.arguments[index + 1])
         }
         mainWindow = MainWindowController(startupDocument: startup)
         mainWindow.onOpenSettings = { [weak self] in self?.showSettings() }
-        mainWindow.presentLaunchSplash()
+
         mainWindow.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         Prefs.shared.warmUpKey { [weak self] in
@@ -131,6 +174,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 mainWindow.debugAsk(question)
             }
         }
+        if arguments.contains("--focus-page") {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { [self] in mainWindow.toggleFocusMode() }
+        }
+        #if STUDIO_TEST
+        if let i = arguments.firstIndex(of:"--native-preview"), i+1 < arguments.count {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.1) { [self] in mainWindow.previewRoute(arguments[i+1]) }
+        }
+        #endif
+        if let tabValue {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in mainWindow.debugSelectTab(tabValue) }
+        }
+        if arguments.contains("--review") { mainWindow.showReview() }
         var delay: Double = 2.0
         if arguments.contains("--ask") || arguments.contains("--selection") { delay = 9.0 }
         if arguments.contains("--region") { delay = 16.0 }
@@ -159,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 exit(0)
             }
-            if let tabValue { mainWindow.debugSelectTab(tabValue) }
+
             if let pageIndex = arguments.firstIndex(of: "--page"), pageIndex + 1 < arguments.count,
                let page = Int(arguments[pageIndex + 1]) { mainWindow.debugGoToPage(page) }
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
@@ -237,21 +292,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
+    @objc private func toggleMotion(_ sender:NSMenuItem) {
+        sender.state = sender.state == .on ? .off:.on
+        UserDefaults.standard.set(sender.state == .off,forKey:"FolioStill")
+    }
+
     private func buildMenu() {
         let mainMenu = NSMenu()
 
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "关于论文伴侣", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "关于 Foliara", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         let settings = NSMenuItem(title: "设置…", action: #selector(showSettingsMenu), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(settings)
+        let mode=NSMenuItem(title:"运行模式…",action:#selector(showWelcome),keyEquivalent:"")
+        mode.target=self
+        appMenu.addItem(mode)
+        let motion = NSMenuItem(title:"启用空间动效",action:#selector(toggleMotion(_:)),keyEquivalent:"")
+        motion.target=self
+        motion.state = UserDefaults.standard.bool(forKey:"FolioStill") ? .off:.on
+        appMenu.addItem(motion)
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏论文伴侣", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "隐藏 Foliara", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出论文伴侣", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "退出 Foliara", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let fileItem = NSMenuItem()
@@ -264,10 +331,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         discover.keyEquivalentModifierMask = [.command, .shift]
         discover.target = self
         fileMenu.addItem(discover)
+        let review = NSMenuItem(title: "多篇研读…", action: #selector(reviewMenu), keyEquivalent: "m")
+        review.keyEquivalentModifierMask = [.command,.shift]
+        review.target = self
+        fileMenu.addItem(review)
         let library = NSMenuItem(title: "书房", action: #selector(showLibraryMenu), keyEquivalent: "l")
         library.keyEquivalentModifierMask = [.command, .shift]
         library.target = self
         fileMenu.addItem(library)
+        let search = NSMenuItem(title:"搜索整个书房…",action:#selector(quickFind),keyEquivalent:"k")
+        search.target=self
+        fileMenu.addItem(search)
         let addShelf = NSMenuItem(title: "加入书架", action: nil, keyEquivalent: "")
         let shelves = NSMenu(title: "加入书架")
         shelves.delegate = self
@@ -314,6 +388,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let region = NSMenuItem(title: "框选提问", action: #selector(toggleRegionMenu), keyEquivalent: "r")
         region.keyEquivalentModifierMask = [.command, .shift]
         region.target = self
+        let focus = viewMenu.addItem(withTitle:"进入 / 退出专注阅读", action:#selector(focusMode), keyEquivalent:"i")
+        focus.keyEquivalentModifierMask = [.command,.shift]
+        focus.target = self
+        let dark = viewMenu.addItem(withTitle:"深色模式", action:#selector(togglePaper(_:)), keyEquivalent:"")
+        dark.target = self
+        dark.state = UserDefaults.standard.bool(forKey:"FolioEspresso") ? .on : .off
+        viewMenu.addItem(.separator())
         viewMenu.addItem(region)
         let translation = NSMenuItem(title: "对照译文", action: #selector(showTranslationMenu), keyEquivalent: "t")
         translation.keyEquivalentModifierMask = [.command, .shift]
@@ -347,8 +428,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindow.pickFile()
     }
 
+    @objc private func quickFind() { mainWindow.quickFind() }
     @objc private func showLibraryMenu() { mainWindow.showLibrary() }
     @objc private func importFolderMenu() { mainWindow.importFolderPanel() }
+    @objc private func reviewMenu() { mainWindow.showReview() }
     @objc private func discoverMenu() { mainWindow.discover() }
     @objc private func importZoteroAttachments() { mainWindow.importZoteroAttachments() }
     @objc private func importZoteroMenu() { mainWindow.importZotero() }
@@ -404,14 +487,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func findNextMenu() { mainWindow.findNextInDocument() }
     @objc private func findPreviousMenu() { mainWindow.findPreviousInDocument() }
     @objc private func toggleNavigatorMenu() { mainWindow.toggleNavigatorFromMenu() }
+    @objc private func focusMode() { mainWindow.toggleFocusMode() }
+    @objc private func togglePaper(_ item: NSMenuItem) {
+        let dark = item.state != .on
+        UserDefaults.standard.set(dark, forKey:"FolioEspresso")
+        item.state = dark ? .on : .off
+        let tones = [Folio.canvas,Folio.page,Folio.well,Folio.hairline,Folio.accent,Folio.accentSoft,Folio.chip,Folio.ink,Folio.secondary]
+        let before = tones.map { $0.cgColor }
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+            func refresh(_ view: NSView) {
+                if let layer = view.layer {
+                    if let bg = layer.backgroundColor, let i = before.firstIndex(of:bg) { layer.backgroundColor = tones[i].cgColor }
+                    if let border = layer.borderColor, let i = before.firstIndex(of:border) { layer.borderColor = tones[i].cgColor }
+                }
+                view.needsDisplay = true
+                view.subviews.forEach(refresh)
+            }
+            for window in NSApp.windows { if let root = window.contentView { refresh(root) } }
+        }
+    }
     @objc private func toggleSidebarMenu() { mainWindow.toggleSidebarFromMenu() }
     @objc private func zoomInMenu() { mainWindow.zoomInFromMenu() }
     @objc private func zoomOutMenu() { mainWindow.zoomOutFromMenu() }
 
     private func showSettings() {
+        if let welcome {MainActor.assumeIsolated {welcome.front()};return}
         if settingsWindow == nil {
             settingsWindow = SettingsWindowController()
             settingsWindow?.onSave = { [weak self] in
+                MainActor.assumeIsolated {LocalInference.shared.shutdown()}
                 self?.mainWindow.settingsDidChange()
             }
         }
@@ -424,7 +529,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first(where: { $0.pathExtension.lowercased() == "pdf" }) else { return }
-        mainWindow?.open(url: url)
+        guard let mainWindow else { pendingOpen = url; return }
+        mainWindow.showWindow(nil)
+        mainWindow.open(url: url)
     }
 }
 
@@ -484,6 +591,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--halves"), index + 2 < Com
 // MARK: - Entry point
 
 let app = NSApplication.shared
+app.appearance = NSAppearance(named: UserDefaults.standard.bool(forKey:"FolioEspresso") ? .darkAqua : .aqua)
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)

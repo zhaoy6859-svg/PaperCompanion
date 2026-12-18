@@ -4,6 +4,7 @@ enum LLMError: LocalizedError {
     case badURL
     case http(Int, String)
     case noAPIKey
+    case interrupted(String)
     case empty
 
     var errorDescription: String? {
@@ -13,7 +14,7 @@ enum LLMError: LocalizedError {
         case let .http(code, body):
             switch code {
             case 401:
-                return "API Key 无效或已过期（401）。去 platform.deepseek.com 复制一个新的 sk- key。"
+                return "API Key 无效或已过期（401）。请核对当前服务和密钥。"
             case 402:
                 return "账户余额不足（402）。"
             case 429:
@@ -27,13 +28,60 @@ enum LLMError: LocalizedError {
             }
         case .noAPIKey:
             return "还没有填 API Key"
+        case let .interrupted(message): return message
         case .empty:
-            return "模型没有返回内容"
+            return "没有收到正文，请检查模型和上下文长度后重试。"
         }
     }
 }
 
+/// Accept both Chat Completions SSE and servers that return one JSON message.
+struct CompletionStream {
+    private(set) var text = ""
+    private(set) var reportedModel:String?
+    private(set) var reasoning = false
+    private var finished = false
+    mutating func consume(_ raw: String) throws -> String? {
+        let line = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        let sse = line.hasPrefix("data:")
+        guard sse || line.hasPrefix("{") else { return nil }
+        let payload = sse ? String(line.dropFirst(5)).trimmingCharacters(in:.whitespaces) : line
+        if payload == "[DONE]" { finished = true; return nil }
+        guard !payload.isEmpty else { return nil }
+        guard let obj = try? JSONSerialization.jsonObject(with:Data(payload.utf8)) as? [String:Any] else {
+            throw LLMError.interrupted("模型返回的数据格式异常，请检查接口。")
+        }
+        if let error = obj["error"] as? [String:Any] {
+            throw LLMError.interrupted(String((error["message"] as? String ?? "模型服务异常").prefix(240)))
+        }
+        if let name = obj["model"] as? String, !name.isEmpty {reportedModel = name}
+        guard let choice = (obj["choices"] as? [[String:Any]])?.first else { return nil }
+        if let reason = choice["finish_reason"] as? String, !reason.isEmpty {
+            switch reason {
+            case "stop": finished = true
+            case "length": throw LLMError.interrupted("已达到模型输出上限，未保存不完整的结果。请关闭深度思考或增大模型上下文。")
+            default: throw LLMError.interrupted("模型提前结束（" + reason + "），未保存不完整的结果。")
+            }
+        }
+        if choice["message"] != nil { finished = true }
+        guard let delta = (choice["delta"] ?? choice["message"]) as? [String:Any] else { return nil }
+        if let r = delta["reasoning_content"] as? String, !r.isEmpty { reasoning = true }
+        guard let piece = delta["content"] as? String, !piece.isEmpty else { return nil }
+        text += piece
+        return piece
+    }
+    func result() throws -> String {
+        if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            if reasoning { throw LLMError.interrupted("只收到了思考过程，没有正文。请关闭模型的深度思考。") }
+            throw LLMError.empty
+        }
+        guard finished else { throw LLMError.interrupted("响应中断，未保存不完整的结果。请重试。") }
+        return text
+    }
+}
+
 final class LLMClient {
+    static var lastChatReceipt:String?
     private var requestID = UUID()
     private var task: Task<Void, Never>?
 
@@ -50,6 +98,7 @@ final class LLMClient {
                 baseURL: String,
                 model: String,
                 messages: [[String: Any]],
+                translation: Bool = false,
                 temperature: Double = 0.25,
                 reasoning: ReasoningEffort? = nil,
                 maxTokens: Int? = nil,
@@ -58,7 +107,7 @@ final class LLMClient {
                 onFinish: @escaping (Result<String, Error>) -> Void) {
         cancel()
         let token = requestID
-        guard !apiKey.isEmpty else {
+        guard !apiKey.isEmpty || Prefs.isLoopback(baseURL) else {
             DispatchQueue.main.async { onFinish(.failure(LLMError.noAPIKey)) }
             return
         }
@@ -72,7 +121,7 @@ final class LLMClient {
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
 
         var body: [String: Any] = [
             "model": model,
@@ -80,19 +129,21 @@ final class LLMClient {
             "stream": true,
             "temperature": temperature,
         ]
-        if model.contains("reasoner") {
-            body.removeValue(forKey: "temperature")
+        let managed = baseURL == Prefs.managedURL
+        if managed {
+            body["chat_template_kwargs"]=["enable_thinking":false]
+            body["max_tokens"]=min(maxTokens ?? 4096,4096)
         }
-        if let reasoning, let value = reasoning.wireValue(providerID: Prefs.shared.providerID) {
-            body["reasoning_effort"] = value
-            if Prefs.shared.providerID == "deepseek", reasoning == .none {
-                body["thinking"] = ["type": "disabled"]
-            }
-            if Prefs.shared.providerID == "deepseek", reasoning != .none {
-                body.removeValue(forKey: "temperature")
-            }
+        let mode = ThinkingMode(baseURL,model)
+        mode.apply(to:&body,effort:reasoning,translation:translation)
+        if mode == .automatic, Prefs.isLoopback(baseURL), model.hasPrefix("qwen/") {
+            body["reasoning_effort"] = "none"
         }
-        if let maxTokens {
+        if translation && URL(string:baseURL)?.host?.lowercased() == "api.deepseek.com" {
+            body["thinking"] = ["type":"disabled"]
+        }
+        if model.contains("reasoner") { body.removeValue(forKey:"temperature") }
+        if let maxTokens,!managed {
             body["max_tokens"] = maxTokens
         }
         guard let payload = try? JSONSerialization.data(withJSONObject: body) else {
@@ -102,8 +153,17 @@ final class LLMClient {
         request.httpBody = payload
 
         task = Task { [weak self] in
-            var full = ""
+            var stream = CompletionStream()
             do {
+                var leased=false
+                defer {if leased {Task {@MainActor in LocalInference.shared.release()}}}
+                if managed {
+                    let (local,secret)=try await LocalInference.shared.acquire(model)
+                    leased=true
+                    try Task.checkCancellation()
+                    request.url=Self.endpoint(local)
+                    request.setValue("Bearer "+secret,forHTTPHeaderField:"Authorization")
+                }
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     throw LLMError.empty
@@ -118,34 +178,23 @@ final class LLMClient {
                     throw LLMError.http(http.statusCode, raw)
                 }
 
-                var seen = 0
                 for try await line in bytes.lines {
-                    if Task.isCancelled { break }
-                    seen += 1
-                    if seen == 1 { Debug.log("first line: \(line.prefix(80))") }
-                    guard line.hasPrefix("data:") else { continue }
-                    let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                    if payload == "[DONE]" { Debug.log("saw DONE"); break }
-                    guard let data = payload.data(using: .utf8),
-                          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let choices = obj["choices"] as? [[String: Any]],
-                          let delta = choices.first?["delta"] as? [String: Any] else { continue }
-                    if let piece = delta["content"] as? String, !piece.isEmpty {
-                        full += piece
-                        DispatchQueue.main.async { [weak self] in
-                            guard self?.requestID == token else { return }; onDelta(piece)
+                    try Task.checkCancellation()
+                    if let piece = try stream.consume(line) {
+                        await MainActor.run { [weak self] in
+                            guard self?.requestID == token else { return }
+                            onDelta(piece)
                         }
                     }
+                    if line.hasSuffix("[DONE]") { break }
                 }
-                Debug.log("stream loop ended, chars=\(full.count)")
-                let answer = full
+                let answer = try stream.result()
+                let receipt = "上次提问 · 接口返回 " + (stream.reportedModel ?? "未知模型") + (stream.reasoning ? " · 收到推理字段":" · 未见推理字段")
+                Debug.log("stream complete chars=\(answer.count)")
                 await MainActor.run { [weak self] in
                     guard self?.requestID == token else { return }
-                    if answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        onFinish(.failure(LLMError.empty))
-                    } else {
-                        onFinish(.success(answer))
-                    }
+                    if reasoning != nil { Self.lastChatReceipt = receipt }
+                    onFinish(.success(answer))
                 }
             } catch is CancellationError {
                 Debug.log("cancelled")
@@ -153,10 +202,10 @@ final class LLMClient {
             } catch {
                 let ns = error as NSError
                 Debug.log("stream error domain=\(ns.domain) code=\(ns.code) url=\(request.url?.absoluteString ?? "-")")
-                let message = error.localizedDescription
+                let message = Prefs.isLoopback(baseURL) && ns.code == NSURLErrorCannotConnectToHost ? "请启动本机模型服务（LM Studio → Developer → Start Server，或 Ollama），再重试。" : error.localizedDescription
                 await MainActor.run { [weak self] in
                     guard self?.requestID == token else { return }
-                    onFinish(.failure(LLMError.http(-1, message)))
+                    onFinish(.failure((error as? LLMError) ?? LLMError.http(-1, message)))
                 }
             }
             await MainActor.run { [weak self] in
@@ -167,44 +216,20 @@ final class LLMClient {
 
     /// Quick connectivity check used by the settings window.
     func test(apiKey: String, baseURL: String, model: String, completion: @escaping (String) -> Void) {
-        guard let url = Self.endpoint(baseURL) else {
-            completion("地址无效")
-            return
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 30
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        let body: [String: Any] = [
-            "model": model,
-            "messages": [["role": "user", "content": "只回复两个字：可用"]],
-            "stream": false,
-            "max_tokens": 8,
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            var text = ""
-            if let error {
-                text = "连接失败：\(error.localizedDescription)"
-            } else if let http = response as? HTTPURLResponse {
-                if http.statusCode == 200, let data,
-                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let choices = obj["choices"] as? [[String: Any]],
-                   let message = choices.first?["message"] as? [String: Any],
-                   let content = message["content"] as? String {
-                    text = "通了 ✓ 模型回复：\(content.prefix(20))"
-                } else if http.statusCode == 401 {
-                    text = "Key 无效（401）"
-                } else {
-                    let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                    text = "接口 \(http.statusCode)：\(body.prefix(120))"
+        stream(apiKey: apiKey, baseURL: baseURL, model: model,
+               messages: [["role":"system","content":"只将原文翻译成简体中文。"],
+                          ["role":"user","content":"The study uses satellite images."]],
+               translation:true, temperature:0.1, maxTokens:256, timeout:90, onDelta:{ _ in }) { result in
+            switch result {
+            case let .failure(error): completion(error.localizedDescription)
+            case let .success(text):
+                guard text.range(of:"[一-龥]", options:.regularExpression) != nil else {
+                    completion("已连接，但未收到中文译文。请检查模型。")
+                    return
                 }
-            } else {
-                text = "没有响应"
+                completion("翻译测试通过 ✓ " + text.prefix(26))
             }
-            DispatchQueue.main.async { completion(text) }
-        }.resume()
+        }
     }
 
     private static func endpoint(_ baseURL: String) -> URL? {

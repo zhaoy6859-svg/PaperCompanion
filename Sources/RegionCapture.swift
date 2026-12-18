@@ -121,12 +121,25 @@ enum RegionCapture {
     /// Vision OCR for formula / figure regions that may contain text.
     static func ocrText(in image: NSImage) -> String {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "" }
+        return recognize(cgImage,orientation:.up)
+    }
+
+    static func chartText(in image:NSImage)->String {
+        guard let cg=image.cgImage(forProposedRect:nil,context:nil,hints:nil) else {return ""}
+        let labels=recognize(cg,orientation:.up)
+        // The left axis is often typeset vertically, outside the OCR reading direction.
+        guard cg.height>100,let strip=cg.cropping(to:CGRect(x:0,y:0,width:max(32,cg.width/8),height:cg.height)) else {return labels}
+        let axis=recognize(strip,orientation:.right).split(separator:"\n").filter{$0.count>3 && $0.contains(where:{$0.isLetter})}
+        return axis.isEmpty ? labels:"左侧旋转文字（待核实）："+axis.joined(separator:" ")+"\n"+labels
+    }
+
+    private static func recognize(_ cgImage:CGImage,orientation:CGImagePropertyOrientation)->String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.recognitionLanguages = ["en-US", "zh-Hans"]
 
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation:orientation, options: [:])
         do {
             try handler.perform([request])
         } catch {

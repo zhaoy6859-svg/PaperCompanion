@@ -1,24 +1,79 @@
 import AppKit
+import SwiftUI
+
+@MainActor private final class TranslationTools:ObservableObject {
+    @Published var title = "翻译全文"
+    @Published var target = Prefs.shared.translationLanguage
+    @Published var custom = false
+    @Published var customName = ""
+    @Published var busy = false
+    @Published var canExport = false
+    @Published var status = ""
+    @Published var hint:String?
+    @Published var failed = false
+    weak var owner:TranslationColumn?
+}
+
+private struct TranslationStrip:View {
+    @ObservedObject var tools:TranslationTools
+    var body:some View {
+        HStack(spacing:12) {
+            Menu {
+                ForEach(["简体中文","繁體中文","English","日本語","한국어","Français","Deutsch","Español","Português","Русский","العربية"],id:\.self) { name in
+                    Button(name) { tools.target = name; tools.owner?.applyLanguage() }
+                }
+                Button("自定义…") { tools.customName = tools.target; tools.custom = true }
+            } label:{
+                HStack(spacing:6) {
+                    Image(systemName:"globe")
+                    Text(tools.target).lineLimit(1)
+                    Image(systemName:"chevron.down").font(.caption2)
+                }.padding(.horizontal,14).frame(height:36)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:114,height:36).floatingGlass().disabled(tools.busy)
+            .popover(isPresented:$tools.custom) {
+                TextField("输入语言，回车应用",text:$tools.customName).onSubmit {
+                    let target = tools.customName.trimmingCharacters(in:.whitespacesAndNewlines)
+                    guard !target.isEmpty else { return }
+                    tools.target = target
+                    tools.custom = false
+                    tools.owner?.applyLanguage()
+                }.frame(width:180).padding()
+            }
+            Text(tools.status).foregroundStyle(tools.failed ? Color.red:Color.secondary).font(.callout).lineLimit(1).help(tools.hint ?? tools.status)
+            Spacer(minLength:0)
+            Button { tools.owner?.toggle() } label:{
+                Text(tools.title).font(.system(size:13,weight:.medium)).padding(.horizontal,16).frame(height:36)
+                    .foregroundStyle(.black).background(Color(nsColor:Folio.glow),in:Capsule())
+            }.fixedSize().help("停止或继续，按住 Option 点击重新翻译")
+            HStack(spacing:0) {
+                Button { tools.owner?.exportPDF() } label:{
+                    Image(systemName:"square.and.arrow.up").frame(width:40,height:36).contentShape(Rectangle())
+                }.disabled(!tools.canExport).help("导出排版译文")
+                Divider().frame(height:14)
+                Button { tools.owner?.onClose?() } label:{
+                    Image(systemName:"xmark").frame(width:40,height:36).contentShape(Rectangle())
+                }.help("收起全文工具")
+            }.font(.system(size:15)).floatingGlass()
+        }.buttonStyle(.plain).padding(.horizontal,14)
+    }
+}
+
 import PDFKit
 import UniformTypeIdentifiers
 
 /// Completed translation pages are typeset with XeLaTeX, then displayed by PDFKit.
 final class TranslationColumn: NSView {
-    var onTypesetting: (() -> Void)?
-    var onTypesettingFailure: (() -> Void)?
     var onDocumentReady: ((PDFDocument) -> Void)?
-    var onFinished: (() -> Void)?
     var onJumpToPage: ((Int) -> Void)?
     var onClose: (() -> Void)?
     var onFontSizeChanged: ((CGFloat) -> Void)?
     var onRetranslate: (() -> Void)?
     var onLanguageChanged: ((String) -> Void)?
-    private let language = NSComboBox()
-    private let status = NSTextField(labelWithString: "选择语言，开始精翻")
-    private let action = NSButton()
-    private let export = NSButton()
+    private let tools = TranslationTools()
     private let pdfView = PDFView()
-    private let hint = NSTextField(wrappingLabelWithString: "译文将在这里排版为 PDF。\n选择目标语言，点击「应用语言」开始。")
+    private let meter = NSProgressIndicator()
+    private var busy = false
+    private var failed = false
     private var doc: PaperDoc?
     private var translations: [Int: String] = [:]
     private var completed: [Int: String] = [:]
@@ -34,60 +89,35 @@ final class TranslationColumn: NSView {
     private var renderedCount = 0
     private var requested: [Int: String] = [:]
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = Folio.canvas.cgColor }
+    }
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.backgroundColor = Theme.paperBackground.cgColor
-        language.addItems(withObjectValues: ["简体中文", "繁體中文", "English", "日本語", "한국어", "Français", "Deutsch", "Español", "Português", "Русский", "العربية"])
-        language.stringValue = Prefs.shared.translationLanguage
-        language.toolTip = "选择或输入任意目标语言，然后应用"
-        language.translatesAutoresizingMaskIntoConstraints = false
-        language.widthAnchor.constraint(equalToConstant: 165).isActive = true
-        let apply = NSButton(title: "应用语言", target: self, action: #selector(applyLanguage))
-        apply.bezelStyle = .rounded
-        action.title = "开始翻译"
-        action.target = self
-        action.action = #selector(toggle)
-        action.bezelStyle = .rounded
-        action.toolTip = "停止或继续；按住 Option 点击重新翻译"
-        export.title = "导出 PDF"
-        export.target = self
-        export.action = #selector(exportPDF)
-        export.bezelStyle = .rounded
-        export.isEnabled = false
-        let close = NSButton.icon("xmark", tip: "返回原文", target: self, action: #selector(closeColumn))
-        let row = NSStackView(views: [language, apply, action, export, close])
-        row.spacing = 6
-        status.font = Theme.text(11)
-        status.textColor = .secondaryLabelColor
-        status.lineBreakMode = .byTruncatingTail
-        let header = NSStackView(views: [row, status])
-        header.orientation = .vertical
-        header.alignment = .leading
-        header.spacing = 7
-        header.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(header)
-        pdfView.autoScales = true
-        pdfView.displayMode = .singlePageContinuous
-        pdfView.backgroundColor = Theme.sidebarBackground
-        pdfView.translatesAutoresizingMaskIntoConstraints = false
-        // PDF is displayed in the main reader, not a second column.
-        pdfView.isHidden = true
-        addSubview(pdfView)
-        hint.font = Theme.text(14)
-        hint.textColor = .secondaryLabelColor
-        hint.alignment = .center
-        hint.translatesAutoresizingMaskIntoConstraints = false
-        hint.isHidden = true
-        addSubview(hint)
+        tools.owner = self
+        let row = NSHostingView(rootView:TranslationStrip(tools:tools))
+        row.sizingOptions = []
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        meter.isIndeterminate = false
+        meter.isHidden = true
+        meter.controlSize = .small
+        meter.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(meter)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            header.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            row.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor),
-            status.widthAnchor.constraint(equalTo: header.widthAnchor),
+            row.leadingAnchor.constraint(equalTo:leadingAnchor),
+            row.trailingAnchor.constraint(equalTo:trailingAnchor),
+            row.topAnchor.constraint(equalTo:topAnchor),
+            row.heightAnchor.constraint(equalToConstant:50),
+            meter.leadingAnchor.constraint(equalTo:leadingAnchor),
+            meter.trailingAnchor.constraint(equalTo:trailingAnchor),
+            meter.bottomAnchor.constraint(equalTo:bottomAnchor),
         ])
+        layer?.masksToBounds = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -99,46 +129,63 @@ final class TranslationColumn: NSView {
         self.completed = translations
         currentLanguage = Prefs.shared.translationLanguage
         cacheKey = Prefs.shared.translationCacheKey
-        language.stringValue = currentLanguage
+        tools.target = currentLanguage
         pdfView.document = nil
         pdfURL = nil
         texURL = nil
         requested = [:]
         rendering = false
         renderedCount = 0
-        export.isEnabled = false
-        hint.isHidden = true
-        hint.stringValue = "点击「开始翻译」后，译文会排版成 PDF 并替换正文。"
+        tools.canExport = false
+        busy = false
+        failed = false
+        meter.isHidden = true
+        tools.hint = nil
+        tools.failed = false
+        tools.busy = false
+        tools.status = translations.isEmpty ? "按页保存，可随时暂停" : "已缓存 \(translations.count) 页"
+        tools.title = translations.isEmpty ? "翻译全文" : (translations.count == doc?.pages.filter { !$0.text.isEmpty }.count ? "重新翻译" : "继续全文")
         renderPDF()
     }
     func update(translations: [Int: String]) { self.translations = translations }
     func update(currentPage: Int) { /* Original and translated text have independent pagination. */ }
     func setFontSize(_ size: CGFloat) { pdfView.scaleFactor *= size > 13.5 ? 1.1 : 0.9 }
     func showError(_ message: String) {
-        status.stringValue = "翻译失败 · 点击继续重试"
-        status.toolTip = message
-        action.title = "重试翻译"
-        if pdfView.document == nil { hint.stringValue = message; hint.isHidden = false }
+        busy = false
+        failed = true
+        meter.isHidden = true
+        tools.busy = false
+        tools.failed = true
+        tools.status = "全文翻译暂停"
+        tools.hint = message
+        tools.title = "重试全文"
+        renderPDF()
     }
     func update(progress: (Int, Int)?) {
-        let running = progress.map { $0.0 < $0.1 } ?? false
-        let total = doc?.pages.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count ?? 0
-        let done = completed.count
-        if running {
-            action.title = "停止翻译"
-        } else if done == 0 {
-            action.title = "开始翻译"
-        } else if done < total {
-            action.title = "继续翻译"
+        busy = progress.map { $0.0 < $0.1 } ?? false
+        failed = false
+        tools.failed = false
+        tools.hint = nil
+        tools.busy = busy
+        meter.isHidden = !busy
+        let total = doc?.pages.filter { !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }.count ?? 0
+        if let (done,count) = progress, busy {
+            tools.title = "停止翻译"
+            tools.status = "正在翻译  ·  已完成 \(done) / \(count) 页"
+            meter.maxValue = Double(count)
+            meter.doubleValue = Double(done)
+            tools.canExport = false
         } else {
-            action.title = "重新翻译"
+            tools.title = translations.isEmpty ? "翻译全文" : translations.count < total ? "继续全文" : "重新翻译"
+            tools.status = progress == nil ? "已暂停  ·  已保存 \(translations.count) 页" : "已完成 \(translations.count) 页"
+            tools.canExport = texURL != nil && requested == translations
+            renderPDF()
         }
-        if let progress { status.stringValue = "\(currentLanguage) · \(progress.0)/\(progress.1) 页 · LaTeX 排版" }
-        else { status.stringValue = done == 0 ? "\(currentLanguage) · 尚未翻译" : "\(currentLanguage) · 已停止" }
-        if !running { renderPDF() }
     }
     func renderPDF() {
+        guard !busy else { return }
         completed = translations
+        if requested != completed { tools.canExport = false }
         schedulePDF()
     }
     private func schedulePDF() {
@@ -149,18 +196,17 @@ final class TranslationColumn: NSView {
         let pages = completed
         let target = currentLanguage
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.generation == token else { return }
+            guard let self, self.generation == token, !self.busy else { return }
             self.rendering = true
             self.requested = pages
-            self.status.stringValue = "正在排版 \(pages.count) 页译文…"
-            if pages.count == doc.pages.filter({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).count { self.onTypesetting?() }
+            if !self.failed { self.tools.status = "正在排版 \(pages.count) 页译文…" }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PaperCompanion-Translation-" + UUID().uuidString)
             self.queue.async {
                 let source = TranslationPDF.source(doc: doc, pages: pages, language: target)
                 do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-                catch { DispatchQueue.main.async { if self.generation == token { self.rendering = false; self.onTypesettingFailure?(); self.showError(error.localizedDescription) } }; return }
+                catch { DispatchQueue.main.async { if self.generation == token { self.rendering = false; self.showError(error.localizedDescription) } }; return }
                 let tex = folder.appendingPathComponent("translation.tex")
-                let result = LearningReport.exportSource(source, to: tex)
+                let result = LearningReport.exportSource(source, to: tex, images:TranslationPDF.images(doc:doc,pages:pages))
                 DispatchQueue.main.async {
                     guard self.generation == token else { try? FileManager.default.removeItem(at: folder); return }
                     self.rendering = false
@@ -169,19 +215,15 @@ final class TranslationColumn: NSView {
                     self.texURL = tex
                     self.renderedCount = pages.count
                     self.pdfURL = result.pdf
-                    self.export.isEnabled = true
-                    let complete = pages.count == doc.pages.filter({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).count
+                    self.tools.canExport = !self.busy && self.completed == pages
                     if let url = result.pdf, let document = PDFDocument(url: url) {
                         self.onDocumentReady?(document)
-                        if complete { self.onFinished?() }
-                        self.hint.isHidden = true
-                        self.status.stringValue = "\(target) · 已排版 \(pages.count)/\(doc.pageCount) 页"
-                    } else {
-                        self.onTypesettingFailure?()
-                        Debug.log("typeset failed: " + result.message)
-                        self.hint.stringValue = result.message
-                        self.hint.isHidden = true
-                        self.status.stringValue = "PDF 排版失败 · 可导出 LaTeX 源码"
+                        if !self.busy && !self.failed {
+                            self.tools.status = "已排版 \(pages.count) / \(doc.pageCount) 页"
+                        }
+                    } else if !self.busy && !self.failed {
+                        self.tools.status = "排版失败，可导出 LaTeX 源码"
+                        self.tools.hint = result.message
                     }
                     if let oldFolder { try? FileManager.default.removeItem(at: oldFolder) }
                     if self.completed != pages { self.schedulePDF() }
@@ -194,14 +236,19 @@ final class TranslationColumn: NSView {
         let wait = max(1.2, 4.0 - Date().timeIntervalSince(lastCompile))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
-    @objc private func applyLanguage() {
-        let target = language.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !target.isEmpty else { status.stringValue = "请输入目标语言"; return }
-        onLanguageChanged?(target)
+    fileprivate func applyLanguage() {
+        let target = tools.target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { tools.status = "请输入目标语言"; return }
+        if target != currentLanguage { onLanguageChanged?(target) }
     }
-    @objc private func toggle() { onRetranslate?() }
-    @objc private func closeColumn() { onClose?() }
-    @objc private func exportPDF() {
+    fileprivate func toggle() {
+        if !busy && tools.target != currentLanguage {
+            guard !tools.target.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { tools.status = "请输入目标语言"; return }
+            applyLanguage()
+        }
+        onRetranslate?()
+    }
+    fileprivate func exportPDF() {
         guard let texURL else { return }
         let source = pdfURL ?? texURL
         let panel = NSSavePanel()
@@ -212,8 +259,8 @@ final class TranslationColumn: NSView {
         do {
             try Data(contentsOf: source).write(to: destination, options: .atomic)
             NSWorkspace.shared.activateFileViewerSelecting([destination])
-            status.stringValue = "已导出 · \(renderedCount) 页译文"
-        } catch { status.stringValue = "导出失败：" + error.localizedDescription }
+            tools.status = "已导出 · \(renderedCount) 页译文"
+        } catch { tools.status = "导出失败：" + error.localizedDescription }
     }
     static func stripPageEcho(_ text: String) -> String { text }
 }

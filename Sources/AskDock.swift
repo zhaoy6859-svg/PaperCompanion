@@ -1,7 +1,13 @@
 import AppKit
+import SwiftUI
+
+private final class DockButton:NSButton {
+    override var alignmentRectInsets:NSEdgeInsets { .init() }
+}
 
 /// The question box under the paper. Asking opens the chat sidebar.
 final class AskDock: NSView {
+    var onModelChanged: (() -> Void)?
     var onSubmit: ((String) -> Void)?
     var onQuickAsk: ((String) -> Void)?
     var onStop: (() -> Void)?
@@ -14,26 +20,64 @@ final class AskDock: NSView {
     private let quoteBar = NSView()
     private let quoteLabel = NSTextField(labelWithString: "")
     private var quoteHeight: NSLayoutConstraint!
-    private let chipsStack = NSStackView()
-    private var chipsHeight: NSLayoutConstraint!
-    private let detailControl = NSSegmentedControl(labels: ["精简", "详细"], trackingMode: .selectOne, target: nil, action: nil)
     private let composerBox = NSView()
-    private let composer = NSTextField()
-    private let modelButton = NSButton()
-    private let sendButton = NSButton()
-    private let attachButton = NSButton()
+    private var inputHeight:NSLayoutConstraint!
+    private var shellHeight:NSLayoutConstraint!
+    private let composer = ComposerTextView()
+    private let scope = DockButton()
+    private(set) var evidenceMode=0
+    private var pageOnly = false
+    var onlyPage:Bool {
+        get { pageOnly }
+        set { pageOnly = newValue; refreshScope() }
+    }
+    private let modelButton = DockButton()
+    private let sendButton = DockButton()
+    private let attachButton = DockButton()
     private let attachmentBar = NSView()
     private let attachmentLabel = NSTextField(labelWithString: "")
     private var attachmentHeight: NSLayoutConstraint!
     private let popover = NSPopover()
-    private let providerPopup = NSPopUpButton()
-    private let modelPopup = NSPopUpButton()
-    private let customModel = NSTextField()
-    private let effortSlider = EffortSlider()
-    private let effortTitle = NSTextField(labelWithString: "高")
-    private let popoverModel = NSButton()
+    var panelWindow:NSWindow? { popover.isShown ? popover.contentViewController?.view.window:nil }
     private var pendingQuote: String?
     private var streaming = false
+    private var compact = false
+    func compactForReading(_ value: Bool) {
+        compact = value
+        scope.isHidden = !paperMode
+        fitHeight()
+    }
+    private var saveWork:DispatchWorkItem?
+    private func draftURL(_ key:String)->URL {
+        let id=key.isEmpty ? "lounge":Store.key(for:URL(fileURLWithPath:key))
+        return Store.root.appendingPathComponent("draft-"+id+".txt")
+    }
+    private func scheduleDraft() {
+        saveWork?.cancel()
+        let work=DispatchWorkItem { [weak self] in self?.flushDraft() }
+        saveWork=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)
+    }
+    func flushDraft() {
+        saveWork?.cancel();saveWork=nil
+        let url=draftURL(paperKey)
+        if composer.string.isEmpty {try? FileManager.default.removeItem(at:url)}
+        else {
+            do {try composer.string.write(to:url,atomically:true,encoding:.utf8)}
+            catch {Store.onSaveError?(error.localizedDescription)}
+        }
+    }
+    private var paperKey = ""
+    func changePaper(_ path:String) {
+        guard path != paperKey else { return }
+        flushDraft()
+        paperKey = path
+        composer.string = (try? String(contentsOf:draftURL(path),encoding:.utf8)) ?? ""
+        composer.undoManager?.removeAllActions(withTarget:composer)
+        evidenceMode=0
+        onlyPage = false
+        fitHeight()
+    }
     private var paperMode = false
     private var dockHeight: NSLayoutConstraint!
 
@@ -48,6 +92,8 @@ final class AskDock: NSView {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
         build()
+        composer.string = (try? String(contentsOf:draftURL(""),encoding:.utf8)) ?? ""
+        fitHeight()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -66,19 +112,27 @@ final class AskDock: NSView {
     func setStreaming(_ streaming: Bool) {
         self.streaming = streaming
         applySendChrome()
-        chipsStack.isHidden = streaming || !paperMode
+        modelButton.isEnabled = !streaming
+        if streaming {popover.close()}
+        scope.isEnabled = !streaming
     }
 
     private func applySendChrome() {
         let symbol = streaming ? "stop.fill" : "arrow.up"
-        let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .bold)
         sendButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: streaming ? "停止" : "发送")?
             .withSymbolConfiguration(config)
-        sendButton.contentTintColor = .white
-        sendButton.layer?.backgroundColor = (streaming ? NSColor.systemRed : NSColor(calibratedRed: 0.23, green: 0.48, blue: 0.96, alpha: 1)).cgColor
+        sendButton.contentTintColor = streaming ? Folio.page : .black
+        sendButton.layer?.backgroundColor = (streaming ? Folio.ink : Folio.glow).cgColor
     }
 
-    func setConversationCount(_ count: Int) {}
+    func setConversationCount(_ count: Int) {
+        composer.placeholderString = paperMode ? (count > 0 ? "继续追问这篇论文…" : "问这篇论文…") : "在书房提问…"
+    }
+
+    func restoreDraft(_ text: String) {
+        if composer.string.isEmpty { composer.string = text; fitHeight(); scheduleDraft() }
+    }
 
     @discardableResult
     func focusComposer() -> Bool {
@@ -90,11 +144,8 @@ final class AskDock: NSView {
     /// Paper mode shows the quick asks. The lounge is an open conversation with no paper open.
     func setMode(paper: Bool) {
         paperMode = paper
-        composer.placeholderString = paper ? "问这篇论文…" : "跟伴侣聊聊…"
-        chipsStack.isHidden = !paper || streaming
-        detailControl.isHidden = !paper
-        chipsHeight?.constant = paper ? 26 : 0
-        fitHeight()
+        composer.placeholderString = paper ? "问这篇论文…" : "在书房提问…"
+        compactForReading(compact && paper)
     }
 
     func setAttachment(_ name: String?) {
@@ -110,8 +161,15 @@ final class AskDock: NSView {
     }
 
     private func fitHeight() {
-        var height: CGFloat = 72
-        if paperMode { height += 34 }
+        var lines:CGFloat = 23
+        if !composer.string.isEmpty, let layout = composer.layoutManager, let container = composer.textContainer {
+            layout.ensureLayout(for:container)
+            lines = min(86,max(lines,ceil(max(layout.usedRect(for:container).height,layout.extraLineFragmentRect.maxY))+2))
+        }
+        inputHeight?.constant = lines
+        shellHeight?.constant = 31 + lines
+        var height: CGFloat = 112 + lines - 23
+
         if (quoteHeight?.constant ?? 0) > 0 { height += 30 }
         if (attachmentHeight?.constant ?? 0) > 0 { height += 28 }
         dockHeight?.constant = height
@@ -120,27 +178,21 @@ final class AskDock: NSView {
     func refreshModelChip() {
         let model = Prefs.shared.model
         let short = model.split(separator: "/").last.map(String.init) ?? model
-        let visible = short.count > 22 ? String(short.prefix(22)) + "…" : short
-        modelButton.title = "  \(Prefs.shared.reasoningEffort.title)  ▾  "
-        effortTitle.stringValue = Prefs.shared.reasoningEffort.title
-        popoverModel.title = visible + "  ›"
-        if let index = ReasoningEffort.allCases.firstIndex(of: Prefs.shared.reasoningEffort) {
-            effortSlider.setIndex(index)
-        }
+        let mode = ThinkingMode(Prefs.shared.baseURL,model)
+        let label = ["deepseek-flash":"Flash","deepseek-v4-pro":"V4 Pro","qwen3.5-9b":"Qwen 9B"][short] ?? String(short.prefix(14))
+        let effort = mode == .qwen && mode.selection == .high ? "开启":mode.selection.title
+        modelButton.title = "  " + label + (mode.choices.isEmpty ? "":" · " + effort) + "  "
+        modelButton.toolTip = model + " · " + Prefs.shared.baseURL
     }
 
     func debugSelectDetail(detailed: Bool) {
-        detailControl.selectedSegment = detailed ? 1 : 0
         Prefs.shared.answerDetail = detailed ? .detailed : .concise
+        refreshScope()
     }
 
     private func build() {
         wantsLayer = true
         layer?.backgroundColor = Theme.paperBackground.cgColor
-
-        let line = SeparatorLine()
-        line.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(line)
 
         quoteBar.wantsLayer = true
         quoteBar.layer?.masksToBounds = true
@@ -151,13 +203,12 @@ final class AskDock: NSView {
         quoteLabel.textColor = .secondaryLabelColor
         quoteLabel.lineBreakMode = .byTruncatingTail
         quoteLabel.translatesAutoresizingMaskIntoConstraints = false
-        let clear = NSButton()
+        let clear = DockButton()
         clear.iconSetup("xmark.circle.fill", tip: "取消引用", target: self, action: #selector(clearQuoteTapped), size: 18)
         clear.contentTintColor = .tertiaryLabelColor
         quoteBar.addSubview(quoteLabel)
         quoteBar.addSubview(clear)
         quoteHeight = quoteBar.heightAnchor.constraint(equalToConstant: 0)
-        quoteHeight.priority = .defaultHigh
         quoteHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             quoteHeight,
@@ -168,36 +219,34 @@ final class AskDock: NSView {
             clear.centerYAnchor.constraint(equalTo: quoteBar.centerYAnchor),
         ])
 
-        chipsStack.orientation = .horizontal
-        chipsStack.spacing = 6
-        chipsStack.translatesAutoresizingMaskIntoConstraints = false
-        for (title, question) in Self.quickAsks {
-            let pill = PillButton(title: title)
-            pill.target = self
-            pill.action = #selector(quickAskTapped(_:))
-            pill.identifier = NSUserInterfaceItemIdentifier(question)
-            chipsStack.addArrangedSubview(pill)
+        for b in [scope,modelButton,attachButton,sendButton] {
+            b.isBordered = false
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.wantsLayer = true
+            b.font = Theme.text(12,weight:.medium)
+            b.contentTintColor = Folio.ink
+            b.layer?.cornerRadius = 15
+            b.layer?.backgroundColor = Folio.page.cgColor
+            b.target = self
+            addSubview(b)
         }
-
-        detailControl.segmentStyle = .rounded
-        detailControl.font = Theme.text(11, weight: .medium)
-        detailControl.selectedSegment = Prefs.shared.answerDetail == .detailed ? 1 : 0
-        detailControl.setToolTip("先给结论，大约 400 字", forSegment: 0)
-        detailControl.setToolTip("把推理、符号和证据边界写完整", forSegment: 1)
-        detailControl.target = self
-        detailControl.action = #selector(detailChanged)
-        detailControl.translatesAutoresizingMaskIntoConstraints = false
+        scope.action = #selector(showScope)
+        scope.image = NSImage(systemSymbolName:"slider.horizontal.3",accessibilityDescription:"提问选项")
+        scope.imagePosition = .imageLeading
+        scope.imageHugsTitle = true
+        scope.toolTip = "阅读范围、回答篇幅和快捷提问"
+        refreshScope()
 
         attachmentBar.wantsLayer = true
         attachmentBar.layer?.masksToBounds = true
         attachmentBar.layer?.cornerRadius = 11
-        attachmentBar.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        attachmentBar.layer?.backgroundColor = Folio.glow.withAlphaComponent(0.17).cgColor
         attachmentBar.translatesAutoresizingMaskIntoConstraints = false
         attachmentLabel.font = Theme.text(11, weight: .medium)
         attachmentLabel.textColor = .secondaryLabelColor
         attachmentLabel.lineBreakMode = .byTruncatingTail
         attachmentLabel.translatesAutoresizingMaskIntoConstraints = false
-        let clearAttachment = NSButton()
+        let clearAttachment = DockButton()
         clearAttachment.iconSetup("xmark.circle.fill", tip: "移除附件", target: self, action: #selector(clearAttachmentTapped), size: 16)
         clearAttachment.contentTintColor = .tertiaryLabelColor
         attachmentBar.addSubview(attachmentLabel)
@@ -214,245 +263,126 @@ final class AskDock: NSView {
         ])
 
         composerBox.wantsLayer = true
-        composerBox.layer?.cornerRadius = 18
-        composerBox.layer?.backgroundColor = Theme.cardBackground.cgColor
-        composerBox.layer?.borderWidth = 1
-        composerBox.layer?.borderColor = Theme.hairline.cgColor
+        composerBox.layer?.cornerRadius = 27
+        composerBox.layer?.backgroundColor = Folio.page.cgColor
+        composerBox.layer?.shadowColor = NSColor.black.cgColor
+        composerBox.layer?.shadowOffset = CGSize(width:0,height:-3)
+        composerBox.layer?.shadowRadius = 8
+        composerBox.layer?.shadowOpacity = 0.09
+        composerBox.layer?.borderWidth = 0.7
+        composerBox.layer?.borderColor = Folio.hairline.cgColor
         composerBox.translatesAutoresizingMaskIntoConstraints = false
 
-        composer.font = Theme.text(13)
-        composer.placeholderString = "跟伴侣聊聊…"
-        composer.isBordered = false
-        composer.isBezeled = false
+        composer.font = Theme.display(15, weight:.regular)
+        composer.placeholderString = "在书房提问…"
         composer.drawsBackground = false
-        composer.focusRingType = .none
         composer.textColor = .labelColor
-        composer.alignment = .left
-        composer.target = self
-        composer.action = #selector(sendTapped)
-        if let cell = composer.cell as? NSTextFieldCell {
-            cell.font = Theme.text(13)
-            cell.usesSingleLineMode = true
-            cell.isScrollable = true
-            cell.sendsActionOnEndEditing = false
-            cell.lineBreakMode = .byClipping
-        }
-        composer.setContentHuggingPriority(.required, for: .vertical)
-        composer.translatesAutoresizingMaskIntoConstraints = false
+        composer.isRichText = false
+        composer.isVerticallyResizable = true
+        composer.isHorizontallyResizable = false
+        composer.autoresizingMask = [.width]
+        composer.textContainer?.widthTracksTextView = true
+        composer.textContainer?.containerSize = NSSize(width:300,height:CGFloat.greatestFiniteMagnitude)
+        composer.onEdit = { [weak self] in self?.fitHeight(); self?.scheduleDraft() }
+        composer.onSubmit = { [weak self] in self?.submit() }
+        composer.toolTip = "回车发送 · Shift 回车换行"
+        let field = NSScrollView()
+        field.drawsBackground = false
+        field.hasVerticalScroller = true
+        field.scrollerStyle = .overlay
+        field.autohidesScrollers = true
+        field.documentView = composer
+        field.translatesAutoresizingMaskIntoConstraints = false
 
-        modelButton.isBordered = false
-        modelButton.font = Theme.text(11, weight: .medium)
-        modelButton.contentTintColor = .secondaryLabelColor
-        modelButton.wantsLayer = true
-        modelButton.layer?.cornerRadius = 12
-        modelButton.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
-        modelButton.toolTip = "推理强度和模型"
-        modelButton.target = self
         modelButton.action = #selector(showModels)
-        modelButton.translatesAutoresizingMaskIntoConstraints = false
-        modelButton.setContentHuggingPriority(.required, for: .horizontal)
+        modelButton.imagePosition = .imageLeading
+        modelButton.imageHugsTitle = true
+        modelButton.image = NSImage(systemSymbolName:"cpu",accessibilityDescription:"模型")
+        modelButton.cell?.lineBreakMode = .byTruncatingTail
+        modelButton.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         refreshModelChip()
-
-        sendButton.isBordered = false
         sendButton.imagePosition = .imageOnly
-        sendButton.wantsLayer = true
-        sendButton.layer?.masksToBounds = true
-        sendButton.imageScaling = .scaleProportionallyDown
-        applySendChrome()
-        sendButton.target = self
+        sendButton.layer?.cornerRadius = 19
         sendButton.action = #selector(sendTapped)
-        sendButton.translatesAutoresizingMaskIntoConstraints = false
-
-        attachButton.isBordered = false
-        attachButton.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: "添加附件")
-        attachButton.contentTintColor = .secondaryLabelColor
-        attachButton.imageScaling = .scaleProportionallyDown
+        applySendChrome()
+        attachButton.image = NSImage(systemSymbolName:"plus",accessibilityDescription:"添加附件")?.withSymbolConfiguration(.init(pointSize:16,weight:.medium))
         attachButton.toolTip = "添加图片，或打开一篇论文"
-        attachButton.target = self
         attachButton.action = #selector(attachTapped)
-        attachButton.translatesAutoresizingMaskIntoConstraints = false
-
-        composerBox.addSubview(composer)
-        composerBox.addSubview(modelButton)
-        composerBox.addSubview(sendButton)
         addSubview(quoteBar)
-        addSubview(chipsStack)
-        addSubview(detailControl)
         addSubview(attachmentBar)
-        composerBox.addSubview(attachButton)
         addSubview(composerBox)
-        chipsHeight = chipsStack.heightAnchor.constraint(equalToConstant: 0)
-        chipsHeight.priority = .defaultHigh
-        dockHeight = heightAnchor.constraint(equalToConstant: 72)
-
+        composerBox.addSubview(field)
+        composerBox.addSubview(sendButton)
+        composerBox.addSubview(attachButton)
+        inputHeight = field.heightAnchor.constraint(equalToConstant:23)
+        shellHeight = composerBox.heightAnchor.constraint(equalToConstant:54)
+        dockHeight = heightAnchor.constraint(equalToConstant:112)
         NSLayoutConstraint.activate([
-            line.leadingAnchor.constraint(equalTo: leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: trailingAnchor),
-            line.topAnchor.constraint(equalTo: topAnchor),
-            line.heightAnchor.constraint(equalToConstant: 1).priority(.defaultHigh),
-
-            quoteBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            quoteBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            quoteBar.topAnchor.constraint(equalTo: topAnchor, constant: 8).priority(.defaultHigh),
-
-            chipsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            chipsStack.trailingAnchor.constraint(lessThanOrEqualTo: detailControl.leadingAnchor, constant: -8),
-            chipsStack.topAnchor.constraint(equalTo: quoteBar.bottomAnchor, constant: 8).priority(.defaultHigh),
-
-            detailControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            detailControl.centerYAnchor.constraint(equalTo: chipsStack.centerYAnchor),
-            detailControl.widthAnchor.constraint(equalToConstant: 108),
-
-            attachmentBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            attachmentBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            attachmentBar.topAnchor.constraint(equalTo: chipsStack.bottomAnchor, constant: 6).priority(.defaultHigh),
-
-            composerBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            composerBox.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            composerBox.topAnchor.constraint(equalTo: attachmentBar.bottomAnchor, constant: 8).priority(.defaultHigh),
-            composerBox.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            composerBox.heightAnchor.constraint(equalToConstant: 44),
-
-            attachButton.leadingAnchor.constraint(equalTo: composerBox.leadingAnchor, constant: 8),
-            attachButton.centerYAnchor.constraint(equalTo: composerBox.centerYAnchor),
-            attachButton.widthAnchor.constraint(equalToConstant: 26),
-            attachButton.heightAnchor.constraint(equalToConstant: 26),
-
-            composer.leadingAnchor.constraint(equalTo: attachButton.trailingAnchor, constant: 2),
-            composer.trailingAnchor.constraint(equalTo: modelButton.leadingAnchor, constant: -8),
-            composer.centerYAnchor.constraint(equalTo: composerBox.centerYAnchor),
-            composer.heightAnchor.constraint(equalToConstant: 22),
-
-            modelButton.trailingAnchor.constraint(equalTo: sendButton.leadingAnchor, constant: -8),
-            modelButton.centerYAnchor.constraint(equalTo: composerBox.centerYAnchor),
-            modelButton.heightAnchor.constraint(equalToConstant: 24),
-
-            sendButton.trailingAnchor.constraint(equalTo: composerBox.trailingAnchor, constant: -12),
-            sendButton.centerYAnchor.constraint(equalTo: composerBox.centerYAnchor),
-            sendButton.widthAnchor.constraint(equalToConstant: 20),
-            sendButton.heightAnchor.constraint(equalToConstant: 20),
-            chipsHeight,
-            dockHeight,
+            quoteBar.leadingAnchor.constraint(equalTo:leadingAnchor,constant:14),
+            quoteBar.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-14),
+            quoteBar.topAnchor.constraint(equalTo:topAnchor,constant:4),
+            attachmentBar.leadingAnchor.constraint(equalTo:quoteBar.leadingAnchor),
+            attachmentBar.trailingAnchor.constraint(equalTo:quoteBar.trailingAnchor),
+            attachmentBar.topAnchor.constraint(equalTo:quoteBar.bottomAnchor,constant:3),
+            composerBox.leadingAnchor.constraint(equalTo:leadingAnchor,constant:6),
+            composerBox.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-6),
+            composerBox.bottomAnchor.constraint(equalTo:bottomAnchor,constant:-6),
+            shellHeight,
+            scope.bottomAnchor.constraint(equalTo:composerBox.topAnchor,constant:-9),
+            scope.leadingAnchor.constraint(equalTo:composerBox.leadingAnchor,constant:5),
+            scope.heightAnchor.constraint(equalToConstant:30),
+            scope.widthAnchor.constraint(equalToConstant:132),
+            modelButton.centerYAnchor.constraint(equalTo:scope.centerYAnchor),
+            modelButton.trailingAnchor.constraint(equalTo:composerBox.trailingAnchor,constant:-5),
+            modelButton.leadingAnchor.constraint(greaterThanOrEqualTo:scope.trailingAnchor,constant:6),
+            modelButton.heightAnchor.constraint(equalToConstant:30),
+            modelButton.widthAnchor.constraint(greaterThanOrEqualToConstant:124),
+            attachButton.leadingAnchor.constraint(equalTo:composerBox.leadingAnchor,constant:9),
+            attachButton.centerYAnchor.constraint(equalTo:composerBox.centerYAnchor),
+            attachButton.widthAnchor.constraint(equalToConstant:34),
+            attachButton.heightAnchor.constraint(equalToConstant:34),
+            field.leadingAnchor.constraint(equalTo:attachButton.trailingAnchor,constant:1),
+            field.trailingAnchor.constraint(equalTo:sendButton.leadingAnchor,constant:-6),
+            field.centerYAnchor.constraint(equalTo:composerBox.centerYAnchor),
+            inputHeight,
+            sendButton.trailingAnchor.constraint(equalTo:composerBox.trailingAnchor,constant:-8),
+            sendButton.centerYAnchor.constraint(equalTo:composerBox.centerYAnchor),
+            sendButton.widthAnchor.constraint(equalToConstant:38),
+            sendButton.heightAnchor.constraint(equalToConstant:38),
+            dockHeight
         ])
-        buildPopover()
+        popover.behavior = .transient
+        paint()
         updateQuote()
         setAttachment(nil)
         setMode(paper: false)
     }
 
-    private func buildPopover() {
-        let host = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 210))
-        let bolt = NSImageView()
-        bolt.image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)
-        bolt.contentTintColor = .secondaryLabelColor
-        bolt.translatesAutoresizingMaskIntoConstraints = false
-        effortTitle.font = Theme.text(18, weight: .semibold)
-        effortTitle.textColor = Theme.accent
-        effortTitle.alignment = .center
-        effortTitle.translatesAutoresizingMaskIntoConstraints = false
-        let reset = NSButton()
-        reset.iconSetup("arrow.clockwise", tip: "回到高", target: self, action: #selector(resetEffort), size: 22)
-        reset.contentTintColor = .tertiaryLabelColor
-        popoverModel.isBordered = false
-        popoverModel.font = Theme.text(13)
-        popoverModel.contentTintColor = .secondaryLabelColor
-        popoverModel.target = self
-        popoverModel.action = #selector(focusModelPopup)
-        popoverModel.translatesAutoresizingMaskIntoConstraints = false
-        effortSlider.onChange = { [weak self] index in self?.applyEffort(index) }
-        effortSlider.translatesAutoresizingMaskIntoConstraints = false
-        providerPopup.target = self
-        providerPopup.action = #selector(providerChanged)
-        providerPopup.controlSize = .small
-        providerPopup.font = Theme.text(11)
-        modelPopup.target = self
-        modelPopup.action = #selector(modelChanged)
-        modelPopup.controlSize = .small
-        modelPopup.font = Theme.text(11)
-        customModel.placeholderString = "模型名"
-        customModel.font = Theme.mono(11)
-        customModel.target = self
-        customModel.action = #selector(customModelChanged)
-        let settings = NSButton(title: "API Key…", target: self, action: #selector(openSettings))
-        settings.bezelStyle = .rounded
-        settings.controlSize = .small
-        settings.font = Theme.text(11)
-        for view in [bolt, effortTitle, reset, popoverModel, effortSlider, providerPopup, modelPopup, customModel, settings] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            host.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            bolt.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
-            bolt.topAnchor.constraint(equalTo: host.topAnchor, constant: 16),
-            bolt.widthAnchor.constraint(equalToConstant: 16),
-            bolt.heightAnchor.constraint(equalToConstant: 16),
-            effortTitle.centerXAnchor.constraint(equalTo: host.centerXAnchor),
-            effortTitle.centerYAnchor.constraint(equalTo: bolt.centerYAnchor),
-            reset.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -12),
-            reset.centerYAnchor.constraint(equalTo: bolt.centerYAnchor),
-
-            popoverModel.centerXAnchor.constraint(equalTo: host.centerXAnchor),
-            popoverModel.topAnchor.constraint(equalTo: effortTitle.bottomAnchor, constant: 2),
-
-            effortSlider.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 18),
-            effortSlider.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -18),
-            effortSlider.topAnchor.constraint(equalTo: popoverModel.bottomAnchor, constant: 10),
-            effortSlider.heightAnchor.constraint(equalToConstant: 28),
-
-            providerPopup.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
-            providerPopup.topAnchor.constraint(equalTo: effortSlider.bottomAnchor, constant: 12),
-            providerPopup.widthAnchor.constraint(equalToConstant: 110),
-            modelPopup.leadingAnchor.constraint(equalTo: providerPopup.trailingAnchor, constant: 8),
-            modelPopup.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -16),
-            modelPopup.centerYAnchor.constraint(equalTo: providerPopup.centerYAnchor),
-            customModel.leadingAnchor.constraint(equalTo: modelPopup.leadingAnchor),
-            customModel.trailingAnchor.constraint(equalTo: modelPopup.trailingAnchor),
-            customModel.centerYAnchor.constraint(equalTo: modelPopup.centerYAnchor),
-
-            settings.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
-            settings.topAnchor.constraint(equalTo: providerPopup.bottomAnchor, constant: 8),
-            settings.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -10),
-        ])
-        popover.contentSize = NSSize(width: 320, height: 188)
-        popover.behavior = .transient
-        popover.contentViewController = NSViewController()
-        popover.contentViewController?.view = host
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
     }
-
-    private func reloadPopover() {
-        providerPopup.removeAllItems()
-        for provider in LLMProviders.all {
-            providerPopup.addItem(withTitle: provider.name)
-            providerPopup.lastItem?.representedObject = provider.id
+    private func paint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Folio.canvas.cgColor
+            for b in [scope,modelButton] { b.layer?.backgroundColor = Folio.page.cgColor }
+            composerBox.layer?.backgroundColor = Folio.page.cgColor
+            composerBox.layer?.borderColor = Folio.hairline.cgColor
+            attachButton.layer?.backgroundColor = Folio.glow.withAlphaComponent(0.16).cgColor
+            attachButton.layer?.cornerRadius = 17
+            attachmentBar.layer?.backgroundColor = Folio.glow.withAlphaComponent(0.17).cgColor
+            applySendChrome()
+            composer.needsDisplay = true
         }
-        let current = Prefs.shared.providerID
-        if let index = LLMProviders.all.firstIndex(where: { $0.id == current }) {
-            providerPopup.selectItem(at: index)
-        }
-        let provider = LLMProviders.provider(current)
-        modelPopup.removeAllItems()
-        var models = provider.models
-        if !Prefs.shared.model.isEmpty, !models.contains(Prefs.shared.model) {
-            models.insert(Prefs.shared.model, at: 0)
-        }
-        modelPopup.isHidden = models.isEmpty
-        customModel.isHidden = !models.isEmpty
-        if models.isEmpty {
-            customModel.stringValue = Prefs.shared.model
-        } else {
-            modelPopup.addItems(withTitles: models)
-            modelPopup.selectItem(withTitle: Prefs.shared.model)
-        }
-        if let index = ReasoningEffort.allCases.firstIndex(of: Prefs.shared.reasoningEffort) {
-            effortSlider.setIndex(index)
-        }
-        refreshModelChip()
     }
 
     private func saveChoice(providerID: String, model: String) {
         let provider = LLMProviders.provider(providerID)
         let saved = Prefs.shared.savedConfig(providerID)
         let base = saved?.baseURL ?? (provider.baseURL.isEmpty ? Prefs.shared.baseURL : provider.baseURL)
+        guard !["basic","managed"].contains(providerID) else {return}
+        if !Prefs.shared.basic && !Prefs.shared.managed {Prefs.shared.saveConfig(Prefs.shared.providerID, baseURL: Prefs.shared.baseURL, model: Prefs.shared.model)}
+        Prefs.shared.launchMode="external"
         Prefs.shared.providerID = providerID
         if !base.isEmpty { Prefs.shared.baseURL = base }
         let chosen = model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -460,6 +390,7 @@ final class AskDock: NSView {
         if !resolved.isEmpty { Prefs.shared.model = resolved }
         Prefs.shared.saveConfig(providerID, baseURL: Prefs.shared.baseURL, model: Prefs.shared.model)
         refreshModelChip()
+        onModelChanged?()
     }
 
     private func updateQuote() {
@@ -475,21 +406,22 @@ final class AskDock: NSView {
         fitHeight()
     }
 
+    private func refreshScope() {
+        let detailed = Prefs.shared.answerDetail == .detailed
+        scope.title = (pageOnly ? "本页":"整篇") + " · " + ["原文","扩展","联网","推演"][evidenceMode] + (detailed ? " · 详":" · 简")
+    }
     private func submit() {
         guard !streaming else { return }
-        let text = composer.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = composer.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        composer.stringValue = ""
+        composer.string = ""
+        flushDraft()
+        fitHeight()
         onSubmit?(text)
     }
 
     @objc private func sendTapped() {
         if streaming { onStop?() } else { submit() }
-    }
-
-    @objc private func quickAskTapped(_ sender: PillButton) {
-        guard !streaming, let question = sender.identifier?.rawValue else { return }
-        onQuickAsk?(question)
     }
 
     @objc private func clearQuoteTapped() {
@@ -504,112 +436,32 @@ final class AskDock: NSView {
         onClearAttachment?()
     }
 
-    @objc private func openChat() { onOpenChat?() }
-    @objc private func openSettings() {
-        popover.performClose(nil)
-        onOpenSettings?()
-    }
+    @objc func showScope() { presentPanel(false) }
+    @objc func showModels() { presentPanel(true) }
 
-    @objc private func detailChanged() {
-        Prefs.shared.answerDetail = detailControl.selectedSegment == 1 ? .detailed : .concise
-    }
-
-    @objc private func showModels() {
-        reloadPopover()
-        popover.show(relativeTo: modelButton.bounds, of: modelButton, preferredEdge: .maxY)
-    }
-
-    @objc private func providerChanged() {
-        let id = providerPopup.selectedItem?.representedObject as? String ?? "deepseek"
-        let provider = LLMProviders.provider(id)
-        let model = Prefs.shared.savedConfig(id)?.model ?? provider.models.first ?? ""
-        saveChoice(providerID: id, model: model)
-        reloadPopover()
-    }
-
-    @objc private func modelChanged() {
-        saveChoice(providerID: Prefs.shared.providerID, model: modelPopup.titleOfSelectedItem ?? "")
-    }
-
-    @objc private func customModelChanged() {
-        saveChoice(providerID: Prefs.shared.providerID, model: customModel.stringValue)
-    }
-
-    @objc private func resetEffort() { applyEffort(ReasoningEffort.allCases.firstIndex(of: .high) ?? 2) }
-
-    @objc private func focusModelPopup() {
-        window?.makeFirstResponder(modelPopup.isHidden ? customModel : modelPopup)
-    }
-
-    private func applyEffort(_ index: Int) {
-        guard index >= 0, index < ReasoningEffort.allCases.count else { return }
-        Prefs.shared.reasoningEffort = ReasoningEffort.allCases[index]
-        effortSlider.setIndex(index)
-        refreshModelChip()
-    }
-
-    override func layout() {
-        super.layout()
-        composerBox.layer?.cornerRadius = composerBox.bounds.height / 2
-        sendButton.layer?.cornerRadius = sendButton.bounds.height / 2
-    }
-}
-
-/// Four-stop reasoning slider: blue track up to a white knob, gray after it.
-final class EffortSlider: NSView {
-    var onChange: ((Int) -> Void)?
-    private var index = 2
-    private let stops = 4
-
-    func setIndex(_ value: Int) {
-        index = min(stops - 1, max(0, value))
-        needsDisplay = true
-    }
-
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let inset: CGFloat = 11
-        let track = NSRect(x: inset, y: bounds.midY - 3, width: bounds.width - inset * 2, height: 6)
-        let knobX = inset + track.width * CGFloat(index) / CGFloat(stops - 1)
-        NSColor(calibratedWhite: 0.86, alpha: 1).setFill()
-        NSBezierPath(roundedRect: track, xRadius: 3, yRadius: 3).fill()
-        NSColor(calibratedRed: 0.23, green: 0.48, blue: 0.96, alpha: 1).setFill()
-        NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: max(6, knobX - track.minX), height: track.height), xRadius: 3, yRadius: 3).fill()
-        for step in 0..<stops {
-            let x = inset + track.width * CGFloat(step) / CGFloat(stops - 1)
-            let dot = NSRect(x: x - 3, y: bounds.midY - 3, width: 6, height: 6)
-            (step <= index ? NSColor.white.withAlphaComponent(0.95) : NSColor(calibratedWhite: 0.72, alpha: 1)).setFill()
-            NSBezierPath(ovalIn: dot).fill()
+    private func presentPanel(_ models:Bool) {
+        if popover.isShown {popover.close(); return}
+        guard !streaming else {return}
+        let button = models ? modelButton:scope
+        let options = AskOptions()
+        options.page = pageOnly
+        options.evidence=evidenceMode
+        options.update = { [weak self, weak options] in
+            guard let options, let self else {return}
+            self.evidenceMode=options.evidence
+            self.onlyPage = options.page
+            self.refreshModelChip()
         }
-        let knob = NSRect(x: knobX - 11, y: bounds.midY - 11, width: 22, height: 22)
-        NSColor.black.withAlphaComponent(0.12).setFill()
-        NSBezierPath(ovalIn: knob.offsetBy(dx: 0, dy: 1)).fill()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: knob).fill()
-        NSColor(calibratedWhite: 0.82, alpha: 1).setStroke()
-        NSBezierPath(ovalIn: knob.insetBy(dx: 0.5, dy: 0.5)).stroke()
-    }
-
-    override func mouseDown(with event: NSEvent) { move(event) }
-    override func mouseDragged(with event: NSEvent) { move(event) }
-
-    private func move(_ event: NSEvent) {
-        let x = convert(event.locationInWindow, from: nil).x
-        let inset: CGFloat = 11
-        let span = max(1, bounds.width - inset * 2)
-        let t = min(1, max(0, (x - inset) / span))
-        let next = Int((t * CGFloat(stops - 1)).rounded())
-        guard next != index else { return }
-        index = next
-        needsDisplay = true
-        onChange?(index)
-    }
-}
-
-private extension NSLayoutConstraint {
-    func priority(_ value: NSLayoutConstraint.Priority) -> NSLayoutConstraint {
-        priority = value
-        return self
+        options.choose = { [weak self] id,name in self?.saveChoice(providerID:id,model:name) }
+        options.settings = { [weak self] in self?.popover.close(); self?.onOpenSettings?() }
+        options.ask = { [weak self] index in
+            self?.popover.close()
+            self?.onlyPage = false
+            self?.onQuickAsk?(Self.quickAsks[index].1)
+        }
+        let host = NSHostingController(rootView:AskSheet(options:options,models:models,questions:Self.quickAsks.map{$0.0}))
+        popover.contentViewController = host
+        popover.contentSize = host.view.fittingSize
+        popover.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
     }
 }

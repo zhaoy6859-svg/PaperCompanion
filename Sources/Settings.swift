@@ -68,13 +68,33 @@ final class Prefs {
         static let reasoningEffort = "reasoningEffort"
     }
 
+    static let managedURL="http://127.0.0.1:0/foliara"
+    var launchMode:String {
+        get {
+            let mode=defaults.string(forKey:"Foliara.mode.v1") ?? ""
+            // Previous basic users choose explicitly before enabling local inference.
+            return mode=="basic" ? "":mode
+        }
+        set {defaults.set(newValue,forKey:"Foliara.mode.v1")}
+    }
+    var managedName:String {
+        get {defaults.string(forKey:"Foliara.localName") ?? ""}
+        set {defaults.set(newValue,forKey:"Foliara.localName")}
+    }
+    var basic:Bool {launchMode=="basic"}
+    var managed:Bool {launchMode=="local"}
+    var externalProvider:String {defaults.string(forKey:"providerID") ?? "deepseek"}
+    var externalModel:String {defaults.string(forKey:Key.model) ?? "deepseek-flash"}
+    var externalURL:String {defaults.string(forKey:Key.baseURL) ?? "https://api.deepseek.com"}
     var model: String {
-        get { defaults.string(forKey: Key.model) ?? "deepseek-flash" }
+        get { basic ? "基础模式" : managed ? managedName : externalModel }
         set { defaults.set(newValue, forKey: Key.model) }
     }
 
     var baseURL: String {
         get {
+            if managed {return Self.managedURL}
+            if basic {return ""}
             if let env = ProcessInfo.processInfo.environment["PAPER_COMPANION_BASE_URL"], !env.isEmpty { return env }
             return defaults.string(forKey: Key.baseURL) ?? "https://api.deepseek.com"
         }
@@ -102,7 +122,7 @@ final class Prefs {
     }
     var translationCacheKey: String {
         // JSON preserves unambiguous boundaries between language and instructions.
-        let data = try! JSONEncoder().encode([translationLanguage, translationPrompt, "continuous-layout-v5"])
+        let data = try! JSONEncoder().encode([translationLanguage, basic ? "AppleTranslation-v1":translationPrompt, "continuous-layout-v5"])
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -133,7 +153,7 @@ final class Prefs {
     }
 
     var navigatorVisible: Bool {
-        get { defaults.object(forKey: Key.navigatorVisible) as? Bool ?? true }
+        get { defaults.object(forKey: Key.navigatorVisible) as? Bool ?? false }
         set { defaults.set(newValue, forKey: Key.navigatorVisible) }
     }
 
@@ -142,6 +162,11 @@ final class Prefs {
         set { defaults.set(newValue.rawValue, forKey: Key.answerDetail) }
     }
 
+    var qwenThinking:Bool {
+        get { defaults.bool(forKey:"qwenThinking") }
+        set { defaults.set(newValue,forKey:"qwenThinking") }
+    }
+    var askEffort:ReasoningEffort { ThinkingMode(baseURL,model).selection }
     var reasoningEffort: ReasoningEffort {
         get { ReasoningEffort(rawValue: defaults.string(forKey: Key.reasoningEffort) ?? "") ?? .high }
         set { defaults.set(newValue.rawValue, forKey: Key.reasoningEffort) }
@@ -199,13 +224,12 @@ final class Prefs {
 
     init() {
         providerKeys = readCredentials()
-        if !providerKeys.isEmpty { writeCredentials() }
     }
 
     // MARK: Providers
 
     var providerID: String {
-        get { defaults.string(forKey: "providerID") ?? "deepseek" }
+        get { basic ? "basic" : managed ? "managed" : externalProvider }
         set { defaults.set(newValue, forKey: "providerID") }
     }
 
@@ -224,7 +248,8 @@ final class Prefs {
     }
 
     var apiKey: String {
-        if let env = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !env.isEmpty { return env }
+        if basic || managed {return ""}
+        if Self.originKey(baseURL) == Self.originKey("https://api.deepseek.com"), let env = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"], !env.isEmpty { return env }
         return key(forBaseURL: baseURL)
     }
 
@@ -253,11 +278,16 @@ final class Prefs {
     /// Vision is only offered for providers known to accept image blocks.
     var usesVision: Bool { visionEnabled && provider.supportsVision }
 
-    var hasAPIKey: Bool { !apiKey.isEmpty }
+    static func isLoopback(_ address: String) -> Bool {
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme),
+              let host = url.host?.lowercased() else { return false }
+        return ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)
+    }
+    var canRequest: Bool { !basic && (Self.isLoopback(baseURL) || !apiKey.isEmpty) }
 
     /// One-time import of a keychain entry written by an older build.
     func warmUpKey(completion: (() -> Void)? = nil) {
-        if ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"] != nil { completion?(); return }
+        if ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"] != nil || ProcessInfo.processInfo.environment["PAPER_COMPANION_HOME"] != nil { completion?(); return }
         guard !warmUpStarted else { return }
         warmUpStarted = true
         guard key(forBaseURL: "https://api.deepseek.com").isEmpty else {

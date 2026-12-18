@@ -12,9 +12,6 @@ struct LLMProvider: Identifiable, Equatable {
     let isLocal: Bool
 }
 
-/// How hard the model should think before answering. DeepSeek accepts
-/// none / low / high / max. Other OpenAI-compatible services get the closest
-/// value they usually accept; max is sent as high.
 enum ReasoningEffort: String, CaseIterable {
     case none, low, high, max
 
@@ -27,13 +24,50 @@ enum ReasoningEffort: String, CaseIterable {
         }
     }
 
-    func wireValue(providerID: String) -> String? {
-        if providerID == "deepseek" { return rawValue }
+}
+
+// Match the actual destination, including when testing unsaved settings.
+enum ThinkingMode {
+    case deepSeek, qwen, openAI, automatic
+    init(_ url:String, _ model:String) {
+        let host = URL(string:url)?.host?.lowercased()
+        if host == "api.deepseek.com", ["deepseek-flash","deepseek-v4-pro"].contains(model) { self = .deepSeek }
+        else if Prefs.isLoopback(url), URL(string:url)?.port == 1234, model == "qwen/qwen3.5-9b" { self = .qwen }
+        else if host == "api.openai.com", ["gpt-5","gpt-5-mini","o4-mini"].contains(model) { self = .openAI }
+        else { self = .automatic }
+    }
+    var choices:[ReasoningEffort] {
         switch self {
-        case .none: return nil
-        case .low: return "low"
-        case .high, .max: return "high"
+        case .deepSeek: return ReasoningEffort.allCases
+        case .qwen: return [.none,.high]
+        case .openAI: return [.low,.high]
+        case .automatic: return []
         }
+    }
+    var selection:ReasoningEffort {
+        let p = Prefs.shared
+        if self == .qwen { return p.qwenThinking ? .high : .none }
+        return choices.contains(p.reasoningEffort) ? p.reasoningEffort : .high
+    }
+    func apply(to body:inout [String:Any], effort:ReasoningEffort?, translation:Bool) {
+        if self == .qwen {
+            let thinking = !translation && effort == .high
+            body["reasoning_effort"] = thinking ? "high" : "none"
+            // Let LM Studio use the model's sampling preset during reasoning.
+            if thinking { body.removeValue(forKey:"temperature") }
+            return
+        }
+        if self == .deepSeek, translation {
+            body["thinking"] = ["type":"disabled"]
+            return
+        }
+        guard let effort, choices.contains(effort) else {return}
+        if self == .deepSeek {
+            body["thinking"] = ["type": effort == .none ? "disabled":"enabled"]
+            if effort == .none {return}
+        }
+        body.removeValue(forKey:"temperature")
+        body["reasoning_effort"] = effort.rawValue
     }
 }
 
@@ -42,7 +76,7 @@ enum LLMProviders {
         LLMProvider(id: "deepseek",
                     name: "DeepSeek（推荐）",
                     baseURL: "https://api.deepseek.com",
-                    models: ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"],
+                    models: ["deepseek-flash", "deepseek-v4-pro"],
                     keyHint: "platform.deepseek.com 的 sk- key",
                     supportsVision: true,
                     isLocal: false),
@@ -102,6 +136,11 @@ enum LLMProviders {
                     keyHint: "siliconflow.cn 的 sk- key",
                     supportsVision: true,
                     isLocal: false),
+        LLMProvider(id: "lmstudio", name: "本机 LM Studio",
+                    baseURL: "http://127.0.0.1:1234/v1",
+                    models: ["qwen/qwen3.5-9b", "google/gemma-4-12b", "google/gemma-4-26b-a4b-qat"],
+                    keyHint: "请在 LM Studio 启动本地服务器，默认无需 Key",
+                    supportsVision: true, isLocal: true),
         LLMProvider(id: "ollama",
                     name: "本地 Ollama",
                     baseURL: "http://localhost:11434/v1",
@@ -119,6 +158,9 @@ enum LLMProviders {
     ]
 
     static func provider(_ id: String) -> LLMProvider {
-        all.first(where: { $0.id == id }) ?? all[0]
+        if id=="basic" || id=="managed" {
+            return LLMProvider(id:id,name:id=="basic" ? "基础模式":"Foliara 本机",baseURL:Prefs.shared.baseURL,models:[Prefs.shared.model],keyHint:"",supportsVision:false,isLocal:true)
+        }
+        return all.first(where: { $0.id == id }) ?? all[0]
     }
 }

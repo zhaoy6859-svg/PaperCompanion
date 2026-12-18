@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 final class MainWindowController: NSWindowController, NSWindowDelegate, AssistantPaneDelegate {
@@ -7,28 +8,38 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     private lazy var assistant = AssistantPane()
 
     private let header = NSView()
-    private let titleLabel = NSTextField(labelWithString: "论文伴侣")
-    private let subtitleLabel = NSTextField(labelWithString: "打开一篇 PDF 论文开始")
-    private let openButton = NSButton()
+    private let titleLabel = NSTextField(labelWithString: "Foliara")
+    private let modes = ReaderModes()
+    private var sideBottom:NSLayoutConstraint?
+    private var readerTop:NSLayoutConstraint!
+    private var readerBottom:NSLayoutConstraint!
+    private let more = NSButton()
     private var literatureWindow: LiteratureWindow?
     private let discoverButton = NSButton()
     private let recentsButton = NSButton()
     private let navigatorButton = NSButton()
     private var navigatorOn = false
-    private let compareButton = NSButton()
+    private var priorPanels: (sidebar: Bool, navigator: Bool)?
+    @objc func toggleFocusMode() {
+        guard state != nil else { return }
+        if let previous = priorPanels {
+            priorPanels = nil
+            reader.focusPage(false, navigator: previous.navigator)
+            showSidebar(previous.sidebar)
+        } else {
+            let saved = (sidebarVisible, navigatorOn)
+            showSidebar(false)
+            priorPanels = saved
+            reader.focusPage(true, navigator: false)
+        }
+        updateMode()
+        reader.refitIfNeeded()
+    }
     private let regionButton = NSButton()
-    private let sidebarButton = NSButton()
-    private let settingsButton = NSButton()
 
     private let footer = NSView()
-    private let pageLabel = NSTextField(labelWithString: "—")
-    private let zoomLabel = NSTextField(labelWithString: "100%")
+    private lazy var footerHeight = footer.heightAnchor.constraint(equalToConstant:78)
     private let statusLabel = NSTextField(labelWithString: "")
-    private let prevButton = NSButton()
-    private let nextButton = NSButton()
-    private let zoomOutButton = NSButton()
-    private let zoomInButton = NSButton()
-
     private let assistantHost = NSView()
     private var assistantWidth: NSLayoutConstraint!
     private var levelPicker: ReadingLevelWindow?
@@ -42,6 +53,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     private let engine = ChatEngine()
     private let reportEngine = ChatEngine()
     private var reportRunning = false
+    private var systemSelection:NSView?
     private let translator = TranslationService()
 
     private var anchor: AskContext?
@@ -51,8 +63,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     var onOpenSettings: (() -> Void)?
     private var startupDocument: URL? = nil
-    private var launchSplash: LaunchSplashView?
-    private var readingChrome: [NSView] = []
 
     // MARK: - Init
 
@@ -64,7 +74,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered,
                               defer: false)
-        window.title = "论文伴侣"
+        window.title = "Foliara"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 900, height: 600)
@@ -84,7 +94,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         } else {
             reader.show(document: nil, empty: true)
             presentLounge()
-            showSidebar(true, animated: false)
+            showSidebar(false, animated: false)
             setReadingChrome(visible: false)
             updateHeaderAvailability()
         }
@@ -98,6 +108,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         root.onDropFile = { [weak self] url in self?.openOrImport(url) }
         root.wantsLayer = true
         root.layer?.backgroundColor = Theme.paperBackground.cgColor
+        root.onAppearance = { [weak self,weak root] in
+            root?.layer?.backgroundColor = Theme.paperBackground.cgColor
+            self?.header.layer?.backgroundColor = Theme.paperHeader.cgColor
+            self?.footer.layer?.backgroundColor = Theme.paperHeader.cgColor
+            self?.assistantHost.layer?.backgroundColor = Theme.paperBackground.cgColor
+            self?.header.subviews.filter { $0 is NSStackView }.forEach { $0.layer?.backgroundColor = Folio.page.cgColor }
+        }
         window.contentView = root
 
         Debug.log("ui: header")
@@ -113,23 +130,34 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         assistantHost.layer?.backgroundColor = Theme.paperBackground.cgColor
         assistantHost.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(assistantHost)
+        readerTop = reader.topAnchor.constraint(equalTo:root.topAnchor)
+        readerBottom = reader.bottomAnchor.constraint(equalTo:root.bottomAnchor)
         assistantWidth = assistantHost.widthAnchor.constraint(equalToConstant: 468)
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             header.topAnchor.constraint(equalTo: root.topAnchor),
-            header.heightAnchor.constraint(equalToConstant: 72),
+            header.heightAnchor.constraint(equalToConstant: 60),
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            footer.heightAnchor.constraint(equalToConstant: 36),
+            footerHeight,
             reader.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             reader.trailingAnchor.constraint(equalTo: assistantHost.leadingAnchor, constant: -1),
-            reader.topAnchor.constraint(equalTo: header.bottomAnchor),
-            reader.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            readerTop, readerBottom,
         ])
         assistant.translatesAutoresizingMaskIntoConstraints = false
         assistantHost.addSubview(assistant)
+        let dock = reader.askDock
+        dock.isHidden = true
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        assistantHost.addSubview(dock)
+        NSLayoutConstraint.activate([
+            dock.leadingAnchor.constraint(equalTo:assistantHost.leadingAnchor,constant:8),
+            dock.trailingAnchor.constraint(equalTo:assistantHost.trailingAnchor,constant:-10).priority(.defaultHigh),
+            dock.widthAnchor.constraint(greaterThanOrEqualToConstant:320),
+            dock.bottomAnchor.constraint(equalTo:assistantHost.bottomAnchor,constant:-6)
+        ])
         NSLayoutConstraint.activate([
             assistantHost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             assistantHost.topAnchor.constraint(equalTo: reader.topAnchor),
@@ -140,7 +168,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             assistant.leadingAnchor.constraint(equalTo: assistantHost.leadingAnchor, constant: 8),
             assistant.trailingAnchor.constraint(equalTo: assistantHost.trailingAnchor, constant: -10),
             assistant.topAnchor.constraint(equalTo: assistantHost.topAnchor, constant: 8),
-            assistant.bottomAnchor.constraint(equalTo: assistantHost.bottomAnchor, constant: -10),
         ] {
             inset.priority = .defaultHigh
             inset.isActive = true
@@ -160,106 +187,72 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         header.layer?.backgroundColor = Theme.paperHeader.cgColor
         header.translatesAutoresizingMaskIntoConstraints = false
 
-        openButton.iconSetup("folder.badge.plus", tip: "打开论文 (⌘O)", target: self, action: #selector(pickFile), tint: .secondaryLabelColor, size: 28)
-        discoverButton.iconSetup("magnifyingglass", tip: "查文献与 Zotero (⇧⌘F)", target: self, action: #selector(discover), tint: .secondaryLabelColor, size: 28)
-        recentsButton.iconSetup("books.vertical", tip: "书房 (⇧⌘L)", target: self, action: #selector(showLibrary), tint: .secondaryLabelColor, size: 28)
-        navigatorButton.iconSetup("sidebar.left", tip: "显示或收起目录 (⇧⌘D)", target: self, action: #selector(toggleNavigator), tint: .secondaryLabelColor, size: 28)
-
-        titleLabel.font = Theme.display(16, weight: .semibold)
+        recentsButton.iconSetup("chevron.left",tip:"返回 (⇧⌘L)",target:self,action:#selector(showLibrary),size:38)
+        navigatorButton.iconSetup("sidebar.left",tip:"目录与缩略图",target:self,action:#selector(toggleNavigator),size:38)
+        discoverButton.iconSetup("magnifyingglass",tip:"在论文中查找",target:self,action:#selector(findHere),size:38)
+        regionButton.iconSetup("rectangle.dashed",tip:"框选提问",target:self,action:#selector(toggleRegion),size:38)
+        more.iconSetup("ellipsis",tip:"更多操作",target:self,action:#selector(actions),size:38)
+        titleLabel.font = Theme.text(15, weight:.semibold)
         titleLabel.lineBreakMode = .byTruncatingMiddle
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        subtitleLabel.font = Theme.text(10.5)
-        subtitleLabel.textColor = .tertiaryLabelColor
-        subtitleLabel.lineBreakMode = .byTruncatingTail
-        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        configureCapsule(compareButton, title: "翻译 / 原文", symbol: "character.book.closed", action: #selector(toggleCompare))
-        configureCapsule(regionButton, title: "框选", symbol: "rectangle.dashed", action: #selector(toggleRegion))
-        sidebarButton.iconSetup("bubble.left.and.bubble.right", tip: "收起/展开助手 (⇧⌘S)", target: self, action: #selector(toggleSidebar), size: 28)
-        settingsButton.iconSetup("slider.horizontal.3", tip: "设置 (⌘,)", target: self, action: #selector(openSettings), size: 28)
-
-        let brandMark = NSImageView()
-        brandMark.image = CompanionArt.avatar
-        brandMark.imageScaling = .scaleProportionallyUpOrDown
-        brandMark.wantsLayer = true
-        brandMark.layer?.cornerRadius = 9
-        brandMark.layer?.masksToBounds = true
-        brandMark.setAccessibilityLabel("论文伴侣")
-        brandMark.translatesAutoresizingMaskIntoConstraints = false
-
-        for view in [openButton, discoverButton, recentsButton, navigatorButton, brandMark, titleLabel, subtitleLabel, compareButton, regionButton, sidebarButton, settingsButton] {
-            header.addSubview(view)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        let left = NSStackView(views:[recentsButton,navigatorButton])
+        let right = NSStackView(views:[discoverButton,regionButton,more])
+        for group in [left,right] {
+            group.spacing = 1
+            group.wantsLayer = true
+            group.layer?.cornerRadius = 19
+            group.layer?.backgroundColor = Folio.page.cgColor
         }
-
+        for view in [left,titleLabel,right] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(view)
+            view.centerYAnchor.constraint(equalTo:header.centerYAnchor).isActive = true
+        }
         NSLayoutConstraint.activate([
-            openButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 16),
-            openButton.topAnchor.constraint(equalTo: header.topAnchor, constant: 15),
-
-            discoverButton.leadingAnchor.constraint(equalTo: openButton.trailingAnchor, constant: 4),
-            discoverButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-            recentsButton.leadingAnchor.constraint(equalTo: discoverButton.trailingAnchor, constant: 4),
-            recentsButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-
-            navigatorButton.leadingAnchor.constraint(equalTo: recentsButton.trailingAnchor, constant: 4),
-            navigatorButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-
-            brandMark.leadingAnchor.constraint(equalTo: navigatorButton.trailingAnchor, constant: 12),
-            brandMark.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-            brandMark.widthAnchor.constraint(equalToConstant: 32),
-            brandMark.heightAnchor.constraint(equalToConstant: 32),
-
-            titleLabel.leadingAnchor.constraint(equalTo: brandMark.trailingAnchor, constant: 10),
-            titleLabel.topAnchor.constraint(equalTo: header.topAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: compareButton.leadingAnchor, constant: -18),
-
-            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: compareButton.leadingAnchor, constant: -18),
-
-            settingsButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -14),
-            settingsButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-
-            sidebarButton.trailingAnchor.constraint(equalTo: settingsButton.leadingAnchor, constant: -4),
-            sidebarButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-
-            regionButton.trailingAnchor.constraint(equalTo: sidebarButton.leadingAnchor, constant: -10),
-            regionButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-            regionButton.heightAnchor.constraint(equalToConstant: 26),
-
-            compareButton.trailingAnchor.constraint(equalTo: regionButton.leadingAnchor, constant: -6),
-            compareButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
-            compareButton.heightAnchor.constraint(equalToConstant: 26),
-        ])
-
-        let line = SeparatorLine()
-        line.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(line)
-        NSLayoutConstraint.activate([
-            line.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            line.bottomAnchor.constraint(equalTo: header.bottomAnchor),
-            line.heightAnchor.constraint(equalToConstant: 1),
+            left.leadingAnchor.constraint(equalTo:header.leadingAnchor,constant:88),
+            titleLabel.centerXAnchor.constraint(equalTo:header.centerXAnchor).priority(.defaultHigh),
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo:left.trailingAnchor,constant:20),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo:right.leadingAnchor,constant:-20),
+            right.trailingAnchor.constraint(equalTo:header.trailingAnchor,constant:-20)
         ])
     }
-
-    private func configureCapsule(_ button: NSButton, title: String, symbol: String, action: Selector) {
-        button.title = title
-        button.isBordered = false
-        button.bezelStyle = .inline
-        button.font = Theme.text(11.5, weight: .medium)
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        button.imagePosition = .imageLeading
-        button.imageScaling = .scaleProportionallyDown
-        button.contentTintColor = .secondaryLabelColor
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 8
-        button.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
-        button.target = self
-        button.action = action
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 78).isActive = true
+    @objc private func findHere() { reader.beginFind() }
+    @objc private func actions() {
+        let menu = NSMenu()
+        for (label,selector) in [("打开论文…",#selector(pickFile)),("在线检索…",#selector(discover)),("多篇研读…",#selector(showReview)),("全文翻译与导出",#selector(toggleCompare)),("设置…",#selector(openSettings))] {
+            menu.addItem(withTitle:label,action:selector,keyEquivalent:"").target = self
+        }
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.height),in:more)
+    }
+    private func selectMode(_ id:Int) {
+        guard state != nil else { return }
+        if reader.isTranslationVisible && id != 2 { reader.setTranslationVisible(false) }
+        if id == -1 { showSidebar(false); window?.makeFirstResponder(reader.pdfView); return }
+        if id == 2 {
+            showParallel()
+        } else {
+            showSidebar(true)
+            assistant.selectTab(id)
+            if id == 0 { reader.askDock.focusComposer() }
+        }
+        updateMode()
+    }
+    private func updateMode() {
+        modes.selected = sidebarVisible ? assistant.selectedTab : -1
+        modes.focused = priorPanels != nil
+        if state != nil {
+            header.isHidden = modes.focused
+            readerTop.constant = modes.focused ? 32 : 60
+            readerBottom.constant = modes.focused ? -46 : -78
+            footerHeight.constant = modes.focused ? 46:78
+        }
+        let showComposer = sidebarVisible && assistant.selectedTab == 0
+        let dock = reader.askDock
+        dock.isHidden = !showComposer
+        sideBottom?.isActive = false
+        sideBottom = assistant.bottomAnchor.constraint(equalTo:showComposer ? dock.topAnchor : assistantHost.bottomAnchor,constant:showComposer ? -4:-10)
+        sideBottom?.isActive = true
+        reader.layoutSubtreeIfNeeded()
     }
 
     private func buildFooter() {
@@ -267,81 +260,87 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         footer.layer?.backgroundColor = Theme.paperHeader.cgColor
         footer.translatesAutoresizingMaskIntoConstraints = false
 
-        prevButton.iconSetup("chevron.left", tip: "上一页", target: self, action: #selector(prevPage), size: 22)
-        nextButton.iconSetup("chevron.right", tip: "下一页", target: self, action: #selector(nextPage), size: 22)
-        zoomOutButton.iconSetup("minus.magnifyingglass", tip: "缩小", target: self, action: #selector(zoomOut), size: 22)
-        zoomInButton.iconSetup("plus.magnifyingglass", tip: "放大", target: self, action: #selector(zoomIn), size: 22)
-
-        pageLabel.font = Theme.mono(11, weight: .medium)
-        pageLabel.textColor = .secondaryLabelColor
-        pageLabel.alignment = .center
-        pageLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        zoomLabel.font = Theme.mono(10.5)
-        zoomLabel.textColor = .tertiaryLabelColor
-        zoomLabel.alignment = .center
-        zoomLabel.translatesAutoresizingMaskIntoConstraints = false
-
         statusLabel.font = Theme.text(10.5)
         statusLabel.textColor = .tertiaryLabelColor
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
         statusLabel.alignment = .right
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let fitButton = NSButton(title: "适宽", target: self, action: #selector(fitWidth))
-        readingChrome = [prevButton, nextButton, pageLabel, zoomOutButton, zoomInButton, zoomLabel, fitButton]
-        fitButton.bezelStyle = .inline
-        fitButton.isBordered = false
-        fitButton.font = Theme.text(10.5)
-        fitButton.contentTintColor = .secondaryLabelColor
-        fitButton.translatesAutoresizingMaskIntoConstraints = false
-
-        for view in [prevButton, nextButton, pageLabel, zoomOutButton, zoomInButton, zoomLabel, fitButton, statusLabel] {
-            footer.addSubview(view)
+        footer.addSubview(statusLabel)
+        modes.control = { [weak self] key in
+            guard let self else { return }
+            switch key {
+            case "prev": self.prevPage()
+            case "next": self.nextPage()
+            case "minus": self.zoomOut()
+            case "plus": self.zoomIn()
+            case "fit": self.fitWidth()
+            case "focus": self.toggleFocusMode()
+            default: if let number = Int(key) { self.assistantDidJumpToPage(number-1) }
+            }
         }
-        let topLine = SeparatorLine()
-        topLine.translatesAutoresizingMaskIntoConstraints = false
-        footer.addSubview(topLine)
-
+        let dock = NSHostingView(rootView:ReaderDock(modes:modes))
+        dock.sizingOptions = []
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        footer.addSubview(dock)
+        modes.choose = { [weak self] in self?.selectMode($0) }
         NSLayoutConstraint.activate([
-            topLine.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
-            topLine.trailingAnchor.constraint(equalTo: footer.trailingAnchor),
-            topLine.topAnchor.constraint(equalTo: footer.topAnchor),
-            topLine.heightAnchor.constraint(equalToConstant: 1),
-
-            prevButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 14),
-            prevButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-
-            pageLabel.leadingAnchor.constraint(equalTo: prevButton.trailingAnchor, constant: 2),
-            pageLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            pageLabel.widthAnchor.constraint(equalToConstant: 160),
-
-            nextButton.leadingAnchor.constraint(equalTo: pageLabel.trailingAnchor, constant: 2),
-            nextButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-
-            zoomOutButton.leadingAnchor.constraint(equalTo: nextButton.trailingAnchor, constant: 20),
-            zoomOutButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-
-            zoomLabel.leadingAnchor.constraint(equalTo: zoomOutButton.trailingAnchor, constant: 2),
-            zoomLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            zoomLabel.widthAnchor.constraint(equalToConstant: 44),
-
-            zoomInButton.leadingAnchor.constraint(equalTo: zoomLabel.trailingAnchor, constant: 2),
-            zoomInButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-
-            fitButton.leadingAnchor.constraint(equalTo: zoomInButton.trailingAnchor, constant: 8),
-            fitButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-
-            statusLabel.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -14),
-            statusLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            statusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: fitButton.trailingAnchor, constant: 12),
+            dock.leadingAnchor.constraint(equalTo:footer.leadingAnchor),
+            dock.trailingAnchor.constraint(equalTo:footer.trailingAnchor),
+            dock.topAnchor.constraint(equalTo:footer.topAnchor),
+            dock.bottomAnchor.constraint(equalTo:footer.bottomAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo:footer.leadingAnchor,constant:16),
+            statusLabel.widthAnchor.constraint(lessThanOrEqualTo:footer.widthAnchor,multiplier:0.28),
+            statusLabel.bottomAnchor.constraint(equalTo:footer.bottomAnchor,constant:-1)
         ])
     }
 
     private func setReadingChrome(visible: Bool) {
-        for view in readingChrome { view.isHidden = !visible }
+        header.isHidden = !visible
+        footer.isHidden = !visible
+        readerTop.constant = visible ? 60:0
+        readerBottom.constant = visible ? -78:0
     }
 
     private func wireReader() {
+        assistant.onTab = { [weak self] _ in self?.updateMode() }
+        reader.emptyView.model.browser.onRead = { [weak self] url in self?.open(url:url) }
+        reader.emptyView.model.onEvidence = { [weak self] url,index,quote in
+            self?.open(url:url,at:index) { [weak self] in
+                guard let self, !quote.isEmpty,let page=self.pdfDocument?.page(at:index) else {return}
+                let lines=page.selection(for:page.bounds(for:.cropBox))?.selectionsByLine() ?? []
+                let clean:(String)->String = { $0.lowercased().filter{$0.isLetter || $0.isNumber} }
+                let q=clean(quote)
+                let hits=lines.filter { line in
+                    let t=clean(line.string ?? "")
+                    return t.count>7 && (q.contains(t) || t.contains(q) || q.count>16 && t.contains(String(q.prefix(16))))
+                }
+                if let first=hits.first {
+                    self.reader.pdfView.go(to:first.bounds(for:page).insetBy(dx:0,dy:-65).intersection(page.bounds(for:.cropBox)),on:page)
+                    self.illuminate(index,rects:hits.map{$0.bounds(for:page)},stroke:true)
+                }
+            }
+        }
+        reader.emptyView.model.review.read = { [weak self] url, page in self?.open(url:url, at:page) }
+        reader.emptyView.onCommand = { [weak self] key in self?.performReading(key) }
+        reader.emptyView.onRecord = { [weak self] record in
+            guard let self, !self.review.busy else { return }
+            self.showReview()
+            self.review.result = record
+            self.review.question = record.question
+            self.review.selected = Set(record.sources.map(\.id)).intersection(self.review.papers.map(\.id))
+        }
+        assistant.onEdit = { [weak self] path, text in
+            guard let self, var next = self.state, next.doc.path == path else { return }
+            next.personalNotes = text
+            self.state = next
+            self.pendingNotes?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.flushNotes() }
+            self.pendingNotes = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.28,execute:work)
+        }
+        assistant.onAction = { [weak self] command in self?.performReading(command) }
         reader.onSelectionAction = { [weak self] action, text, page in
             self?.handleSelection(action: action, text: text, page: page)
         }
@@ -351,7 +350,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         reader.onPageChanged = { [weak self] index in
             self?.currentPage = index
             self?.assistant.currentPage = index
+            self?.refreshParallel()
             self?.updateFooter()
+        }
+        assistant.onPassage = { [weak self] index,text in
+            guard let self,let page=self.pdfDocument?.page(at:index) else {return}
+            self.assistantDidJumpToPage(index)
+            let needles=text.split(separator:"\n").map {String($0).trimmingCharacters(in:.whitespaces)}.filter{$0.count>=10}
+            let lines=page.selection(for:page.bounds(for:.cropBox))?.selectionsByLine() ?? []
+            let hits=lines.filter { line in
+                let s=(line.string ?? "").trimmingCharacters(in:.whitespaces)
+                return s.count>=10 && needles.contains {s.contains($0) || $0.contains(s)}
+            }
+            if let first=hits.first {
+                self.reader.pdfView.go(to:first.bounds(for:page).insetBy(dx:0,dy:-65).intersection(page.bounds(for:.cropBox)),on:page)
+                self.illuminate(index,rects:hits.prefix(5).map{$0.bounds(for:page)},stroke:true)
+            }
+        }
+        reader.onVisual = { [weak self] page,point in
+            guard let self,let doc=self.state?.doc,let caption=doc.caption(at:page),!caption.isEmpty else {return}
+            DispatchQueue.global(qos:.userInitiated).async {
+                let hits=PaperFigures.locate(doc.url,page:page,includeTables:true)
+                guard let (id,hit)=hits.first(where:{$0.value.0.contains(point)}) else {return}
+                DispatchQueue.main.async {
+                    guard self.state?.doc.path == doc.path, self.reader.pdfView.visiblePages.contains(where:{self.pdfDocument?.index(for:$0)==page}) else {return}
+                    self.assistant.parallel.inspect(doc,page:page,id:id,data:hit.1,translation:self.state?.translations[page] ?? "")
+                }
+            }
+        }
+        assistant.parallel.onInspectAsk = { [weak self] page,caption,labels,data in
+            guard let self,let doc=self.state?.doc,doc.pages.indices.contains(page),!self.engine.isStreaming else {return}
+            let jpeg = Prefs.shared.usesVision ? data.flatMap { NSBitmapImageRep(data:$0)?.representation(using:.jpeg,properties:[.compressionFactor:0.9]) }:nil
+            self.attachedJPEG=nil
+            self.reader.askDock.setAttachment(nil)
+            self.reader.goTo(page:page)
+            let label = "第 " + String(page+1) + " 页 · " + (jpeg == nil ? (labels.isEmpty ? "图表文字与本页原文":"图注与本机 OCR · 未附图"):"原图与本页原文")
+            self.anchor=AskContext(kind:.region,page:page,quote:label,caption:caption,ocr:labels,imageJPEG:jpeg)
+            self.selectMode(0)
+            self.reader.askDock.focus(quote:label)
         }
         reader.onHighlightTapped = { [weak self] id in
             self?.handleHighlightTap(id)
@@ -362,6 +398,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         reader.onImportFolder = { [weak self] in self?.importFolderPanel() }
         reader.onImportZotero = { [weak self] in self?.importZotero() }
         reader.onRelocatePaper = { [weak self] url in self?.relocatePaper(url) }
+        reader.askDock.onModelChanged = { [weak self] in self?.settingsDidChange() }
         reader.askDock.onSubmit = { [weak self] text in self?.assistantDidSubmit(text) }
         reader.askDock.onQuickAsk = { [weak self] question in self?.assistantDidTapQuickAsk(question) }
         reader.askDock.onStop = { [weak self] in self?.assistantDidStop() }
@@ -379,9 +416,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             guard let self else { return }
             self.statusLabel.stringValue = text
             if self.state == nil {
-                self.titleLabel.stringValue = "论文伴侣"
-                self.subtitleLabel.stringValue = emptyLibrary ? "打开一篇 PDF 论文开始" : "书房"
-                self.window?.title = "论文伴侣"
+                self.titleLabel.stringValue = "Foliara"
+                self.titleLabel.toolTip = nil
+                self.window?.title = "Foliara"
             }
         }
         reader.onTranslationLanguageChanged = { [weak self] language in
@@ -394,11 +431,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                 self.translator.cancel()
                 self.reader.updateTranslations(self.state?.translations ?? [:])
                 self.reader.updateTranslationProgress(nil)
-                self.statusLabel.stringValue = "翻译已停止 · 点击译文栏继续"
-            } else { self.startTranslation(force: NSEvent.modifierFlags.contains(.option)) }
+                self.fullPage = nil
+                self.fullDraft = ""
+                self.refreshParallel()
+                self.statusLabel.stringValue = ""
+            } else {
+                let pages = self.state?.doc.pages.filter { !$0.text.isEmpty }.count ?? 0
+                let complete = pages > 0 && self.state?.translations.count == pages
+                self.startTranslation(force: complete || NSEvent.modifierFlags.contains(.option))
+            }
         }
-        reader.onTranslationVisibilityChanged = { [weak self] visible in
-            self?.updateCompareButton(visible)
+        reader.onTranslationVisibilityChanged = { [weak self] _ in
+            self?.refreshParallel()
             Prefs.shared.sidebarVisible = self?.sidebarVisible ?? true
         }
     }
@@ -411,9 +455,54 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         }
     }
 
-    func open(url: URL) {
-        launchSplash?.finish(immediate: true)
+    private var pendingNotes:DispatchWorkItem?
+    func flushNotes() {
+        reader.askDock.flushDraft()
+        guard let pendingNotes else { return }
+        pendingNotes.cancel()
+        self.pendingNotes = nil
+        if let state { Store.save(state) }
+    }
+    func quickFind(_ seed:String="") {
+        guard let parent=window,parent.attachedSheet==nil,!isLoading else {return}
+        flushNotes()
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:min(504,parent.frame.height-92)),styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent=true
+        let session=FindSession()
+        let view=QuickFind(session:session) { [weak self,weak panel] match,command in
+            guard let self,let panel else {return}
+            parent.endSheet(panel)
+            if let match {
+                let reveal = {
+                    if match.tab == 4 {self.selectMode(2)}
+                    else if let tab=match.tab {
+                        self.selectMode(1)
+                        self.assistant.book.tab = tab == 3 ? 1:tab == 2 ? 2:0
+                        if tab == 3 {self.assistant.book.query = command.split(separator:" ").first.map(String.init) ?? ""}
+                    } else {self.selectMode(-1)}
+                }
+                if self.state?.doc.path == match.path {
+                    if let page=match.page {self.assistantDidJumpToPage(page)}
+                    reveal()
+                } else {self.open(url:URL(fileURLWithPath:match.path),at:match.page,after:reveal)}
+            } else {
+                DispatchQueue.main.async {
+                    if command == "打开论文" {self.pickFile()}
+                    if command == "查找文献" {self.discover()}
+                    if command == "模型设置" {self.onOpenSettings?()}
+                }
+            }
+        }
+        panel.contentView=NSHostingView(rootView:view)
+        panel.setContentSize(NSSize(width:680,height:min(504,parent.frame.height-92)))
+        parent.beginSheet(panel) {_ in session.cancel()}
+        session.query=seed
+    }
+
+    func open(url: URL, at requestedPage: Int? = nil,after:(()->Void)?=nil) {
         guard !isLoading else { return }
+        flushNotes()
         isLoading = true
         statusLabel.stringValue = "正在解析…"
         let target = url.standardizedFileURL
@@ -438,19 +527,40 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                     alert.runModal()
                     return
                 }
+                let fromHome = self.state == nil
+                if fromHome,let card=self.reader.emptyView.cardReference,let root=self.window?.contentView,card.window != nil,!card.isHiddenOrHasHiddenAncestor {
+                    FolioMotion.liftLandscape(root,card.convert(card.bounds,to:root))
+                }
                 self.apply(doc: doc, cached: cached)
+                if fromHome {
+                    self.window?.contentView?.layoutSubtreeIfNeeded()
+                    FolioMotion.entrance(self.reader)
+                    FolioMotion.entrance(self.footer,footer:true)
+                }
+                if let requestedPage { self.assistantDidJumpToPage(requestedPage) }
+                after?()
             }
         }
     }
 
     private func apply(doc: PaperDoc, cached: DocState?) {
+        let local = state?.doc.path == doc.path ? state:nil
+        flushNotes()
+        stopParallel()
         translator.cancel()
         engine.cancel()
+        if priorPanels != nil { toggleFocusMode() }
+        let pageIndex = ShelfStore.lastPage(for: doc.path)
+        state = nil
+        anchor = nil
+        reportEngine.cancel()
+        reportRunning = false
         pdfDocument = PDFDocument(url: doc.url)
+        reader.setTranslationVisible(false, animated:false)
         reader.show(document: pdfDocument, empty: false)
         setReadingChrome(visible: true)
 
-        var newState = cached ?? DocState(doc: doc)
+        var newState = local ?? cached ?? DocState(doc: doc)
         newState.doc = doc
         selectTranslationCache(&newState)
         state = newState
@@ -459,19 +569,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         titleLabel.stringValue = doc.title
         var subtitle = "\(doc.pageCount) 页 · \(doc.charCount) 字 · \(doc.language.label)"
         if doc.needsOCR { subtitle += " · 扫描版" }
-        if doc.truncated { subtitle += " · 正文有截断" }
-        subtitleLabel.stringValue = subtitle
+        if doc.truncated { subtitle += " · 长文按相关段落回答" }
+        titleLabel.toolTip = doc.title + "\n" + subtitle
         Prefs.shared.lastDocPath = doc.path
         ShelfStore.remember(newState)
 
+        reader.askDock.changePaper(doc.path)
         assistant.setDocument(doc)
         assistant.setThreads(newState.threads)
         assistant.setHighlights(newState.highlights)
         assistant.setStudyNotes(newState.studyNotes)
+        assistant.setPersonalNotes(newState.personalNotes)
         reader.applyHighlights(newState.highlights)
         reader.configureTranslations(doc: doc, translations: newState.translations, currentPage: 0)
 
-        showSidebar(true, animated: false)
+        showSidebar(false, animated: false)
         reader.askDock.clearQuote()
         reader.askDock.setAttachment(nil)
         attachedJPEG = nil
@@ -479,10 +591,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         reader.askDock.setConversationCount(newState.threads.count)
         reader.askDock.refreshModelChip()
 
-        var pageIndex = ShelfStore.lastPage(for: doc.path)
-        if pageIndex == 0, Prefs.shared.lastDocPath == doc.path, Prefs.shared.lastPage > 0 {
-            pageIndex = Prefs.shared.lastPage
-        }
+        if let scale=newState.manualScale { reader.setZoom(scale) }
         if let page = pdfDocument?.page(at: min(pageIndex, max(0, doc.pageCount - 1))) {
             reader.pdfView.go(to: page)
         }
@@ -491,28 +600,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         updateFooter()
         updateZoomLabel()
 
-        compareButton.isHidden = doc.needsOCR
-        if !doc.needsOCR {
-            reader.showTranslationStrip(animated: false)
-            updateCompareButton(false)
-        } else {
-            reader.setTranslationVisible(false, animated: false)
-            updateCompareButton(false)
-        }
+        reader.setTranslationVisible(false, animated: false)
 
         if doc.needsOCR {
             statusLabel.stringValue = "扫描版 PDF：没有文字层，可用框选提问"
-        } else if !Prefs.shared.hasAPIKey {
-            statusLabel.stringValue = "还没有 API Key：点右上角 ⚙︎ 填写"
+        } else if !Prefs.shared.canRequest {
+            statusLabel.stringValue = Prefs.shared.basic ? "基础模式 · ⌘K 本机搜索 · 系统翻译":"请按 ⌘, 配置模型密钥"
         } else {
             statusLabel.stringValue = ""
         }
 
         updateHeaderAvailability()
-        if !newState.translations.isEmpty {
-            reader.updateTranslationProgress((newState.translations.count, newState.translations.count))
-        }
-        if newState.readingLevel == nil { assistantDidRequestReadingLevel() }
+        refreshParallel()
+
         if let question = carryQuestion {
             carryQuestion = nil
             submit(question: question, page: 0, carried: true)
@@ -522,38 +622,162 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     // MARK: - Sidebar
 
     private func showSidebar(_ visible: Bool, animated: Bool = true) {
+        if priorPanels != nil {
+            let restore = priorPanels?.navigator ?? false
+            priorPanels = nil
+            reader.focusPage(false, navigator: restore)
+        }
+        if !visible && reader.isTranslationVisible { reader.setTranslationVisible(false,animated:false) }
+        if animated && !visible && sidebarVisible && assistant.selectedTab == 2 {FolioMotion.fold(assistantHost,side:true)}
         sidebarVisible = visible
         assistantHost.isHidden = !visible
-        assistantWidth.constant = visible ? min(468, (window?.frame.width ?? 1200) * 0.38) : 0
+        updateMode()
+        assistantWidth.constant = visible ? min(560, max(352, (window?.frame.width ?? 1200) * 0.38)) : 0
         window?.contentView?.layoutSubtreeIfNeeded()
         reader.refitIfNeeded()
-        sidebarButton.toolTip = visible ? "收起右侧助手 (⇧⌘S)" : "展开右侧助手 (⇧⌘S)"
     }
 
     @objc private func toggleSidebar() {
         showSidebar(!sidebarVisible)
     }
 
+    private let pageTranslator = TranslationService()
+    private var activePage: Int?
+    private var partial = ""
+    private var parallelError = ""
+    private var fullFailed = false
+    private var fullPage: Int?
+    private var fullDraft = ""
+
+    private func stopParallel() {
+        pageTranslator.cancel()
+        fullPage = nil
+        fullDraft = ""
+        activePage = nil
+        partial = ""
+        parallelError = ""
+        fullFailed = false
+    }
+
+    @objc private func showParallel() {
+        guard state != nil else { return }
+        if reader.isShowingTranslation { reader.setTranslationVisible(false) }
+        let entering = !sidebarVisible || assistant.selectedTab != 2
+        let oldWidth=reader.bounds.width
+        showSidebar(true)
+        assistant.selectTab(2)
+        if entering && oldWidth>reader.bounds.width && FolioMotion.active,let layer=reader.layer {
+            FolioMotion.tween(layer,"position.x",layer.position.x+(oldWidth-reader.bounds.width)*0.45,layer.position.x,0.4)
+        }
+        if entering { FolioMotion.entrance(assistantHost,side:true) }
+    }
+
+    private func refreshParallel(preview: String? = nil) {
+        guard let state else { return }
+        let text = activePage == currentPage ? partial : state.translations[currentPage] ?? ""
+        let draft = fullPage == currentPage ? fullDraft : text
+        assistant.parallel.parallel(doc:state.doc, pages:state.translations, page: currentPage, text: preview ?? draft, active: activePage ?? fullPage,
+                                    error: parallelError, fullFailed: fullFailed, full: translator.isRunning, toolbar: reader.isTranslationVisible)
+    }
+
+    private func performReading(_ command: String) {
+        switch command {
+        case "write": editNotes()
+        case "export": exportNotes()
+        case "parallel": showParallel()
+        case "closePanel":
+            if reader.isTranslationVisible { reader.setTranslationVisible(false) }
+            showSidebar(false)
+        case "favorites": showLiterature(.favorites)
+        case "lounge": showSidebar(true); reader.askDock.focusComposer()
+        case "refresh": refreshParallel()
+        case "leaveParallel": if reader.isTranslationVisible { reader.setTranslationVisible(false) }
+        case "localFind": quickFind()
+        case "discover": discover()
+        case "open": pickFile()
+        case "review":
+            if !review.busy && state == nil { review.result = nil; review.status = ""; review.selected = [] }
+            showReview()
+        case "settings": openSettings()
+        case "level": assistantDidRequestReadingLevel()
+        case "full":
+            guard state?.doc.needsOCR == false else {
+                parallelError = "本篇没有可提取的文字，请使用框选。"
+                refreshParallel()
+                return
+            }
+            reader.showTranslationStrip()
+        case "stop":
+            if translator.isRunning { reader.onRetranslate?() }
+            else { stopParallel(); refreshParallel() }
+        case "translate":
+            guard let state, activePage == nil else { return }
+            let page = currentPage
+            guard !translator.isRunning else { parallelError = "全文翻译进行中，完成的页面会自动显示。"; refreshParallel(); return }
+            guard !state.doc.text(at: page).isEmpty else { parallelError = "本页没有可提取的文字，请框选图片提问。"; refreshParallel(); return }
+            guard Prefs.shared.canRequest || Prefs.shared.basic else { openSettings(); return }
+            stopParallel()
+            activePage = page
+            refreshParallel()
+            pageTranslator.onPageDelta = { [weak self] _, text in
+                guard let self else { return }
+                self.partial = text
+                if self.currentPage == page { self.refreshParallel() }
+            }
+            pageTranslator.onPageDone = { [weak self] index, text in
+                guard let self, var current = self.state, current.doc.path == state.doc.path,
+                      current.translationTarget == state.translationTarget else { return }
+                current.translations[index] = text
+                self.state = current
+                Store.save(current)
+                self.reader.updateTranslations(current.translations)
+                self.reader.renderTranslationPDF()
+            }
+            pageTranslator.onProgress = { [weak self] done, total in
+                guard done == total else { return }
+                self?.activePage = nil
+                self?.refreshParallel()
+            }
+            pageTranslator.onError = { [weak self] message in
+                self?.activePage = nil
+                self?.parallelError = message
+                self?.refreshParallel()
+            }
+            pageTranslator.start(doc: state.doc, existing: state.translations, force: true, only: page)
+        case "verify","example","limits":
+            guard let last = state?.threads.last, !engine.isStreaming else {return}
+            reader.askDock.onlyPage = false
+            let next = command == "verify" ? "请找出支撑上一条回答的原文，逐条引用并标注页码。" : command == "example" ? "请用具体例子解释上一条回答，区分论文事实和举例。" : "上一条回答中的结论有哪些适用条件和局限？"
+            assistantDidTapQuickAsk("关于「" + String(last.question.prefix(54)) + "」：" + next)
+        case "overview": reader.askDock.onlyPage = false; assistantDidTapQuickAsk("研究问题是什么？概括方法、关键发现和局限，逐项给出原文页码。")
+        case "evidence": reader.askDock.onlyPage = false; assistantDidTapQuickAsk("找出支撑主要结论的实验、对照组和关键数据，附上页码，并指出证据不足之处。")
+        case "here": reader.askDock.onlyPage = true; assistantDidTapQuickAsk("解释当前第 \(currentPage + 1) 页的关键概念、符号和论证，给出原文依据。")
+        default: break
+        }
+    }
+
     @objc private func toggleCompare() {
-        if reader.isShowingTranslation {
+        guard state?.doc.needsOCR == false else {
+            statusLabel.stringValue = "本篇没有可提取的文字，请使用框选。"
+            return
+        }
+        if reader.isShowingTranslation || reader.isTranslationVisible {
             reader.setTranslationVisible(false)
-        } else if reader.hasTranslationDocument {
+        } else if reader.hasTranslationDocument, let state, state.translations.count == state.doc.pages.filter({ !$0.text.isEmpty }).count {
+            reader.showTranslationStrip()
             reader.requestTranslationDisplay()
-            updateCompareButton(true)
         } else {
-            reader.setTranslationVisible(true)
-            startTranslation(force: false)
+            showParallel()
+            reader.showTranslationStrip()
         }
         reader.refitIfNeeded()
-        updateCompareButton(reader.isTranslationVisible || reader.isShowingTranslation)
     }
 
     private func updateHeaderAvailability() {
         let hasDoc = state != nil
-        compareButton.isEnabled = hasDoc && (state?.doc.needsOCR == false)
+        for control in [regionButton, navigatorButton] { control.isHidden = !hasDoc }
         regionButton.isEnabled = hasDoc
         navigatorButton.isEnabled = hasDoc
-        compareButton.alphaValue = compareButton.isEnabled ? 1 : 0.45
         regionButton.alphaValue = regionButton.isEnabled ? 1 : 0.45
         navigatorButton.alphaValue = hasDoc ? 1 : 0.45
         refreshNavigatorButton()
@@ -564,13 +788,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     }
 
     @objc private func toggleNavigator() { reader.toggleNavigator() }
-
-    private func updateCompareButton(_ on: Bool) {
-        compareButton.layer?.backgroundColor = on
-            ? Theme.accent.withAlphaComponent(0.16).cgColor
-            : NSColor.labelColor.withAlphaComponent(0.06).cgColor
-        compareButton.contentTintColor = on ? Theme.accent : .secondaryLabelColor
-    }
 
     // MARK: - Actions
 
@@ -588,22 +805,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     func currentPaperPath() -> String? { state?.doc.path }
 
     @objc func showLibrary() {
+        if state != nil { FolioMotion.fold(reader,side:false) }
+        flushNotes()
         if let current = state {
             Store.save(current)
         }
+        stopParallel()
         translator.cancel()
         engine.cancel()
         reportEngine.cancel()
         reportRunning = false
         state = nil
         pdfDocument = nil
+        reader.setTranslationVisible(false, animated: false)
         reader.show(document: nil, empty: true)
         setReadingChrome(visible: false)
         presentLounge()
-        showSidebar(true, animated: false)
+        showSidebar(false, animated: false)
         updateHeaderAvailability()
-        updateCompareButton(false)
-        compareButton.isHidden = false
     }
 
     func openOrImport(_ url: URL) {
@@ -625,12 +844,45 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         if panel.runModal() == .OK, let url = panel.url { importFolder(url) }
     }
 
+    private var reviewWindow: NSWindow?
+    private var review:ReviewModel { reader.emptyView.model.review }
+    @objc func showReview() {
+        review.papers = ShelfStore.loadMerged().papers
+        if state == nil {
+            showSidebar(false)
+            reviewWindow?.orderOut(nil)
+            reader.emptyView.model.detail = .review
+            return
+        }
+        if reviewWindow == nil {
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 680),
+                                 styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
+            panel.title = "多篇研读"
+            panel.isReleasedWhenClosed = false
+            panel.contentView = NSHostingView(rootView:ReviewView(model:review).padding(18).background(StudySky()))
+            panel.center()
+            reviewWindow = panel
+            review.read = { [weak self] url, page in
+                self?.window?.makeKeyAndOrderFront(nil)
+                self?.open(url: url, at: page)
+            }
+        }
+        reviewWindow?.makeKeyAndOrderFront(nil)
+    }
+
     @objc func discover() { showLiterature(.online) }
     @objc func importZotero() { showLiterature(.zotero) }
 
     private func showLiterature(_ tab: LiteratureBrowser.Tab) {
+        if state == nil {
+            showSidebar(false)
+            literatureWindow?.window?.orderOut(nil)
+            reader.emptyView.model.detail = .literature
+            reader.emptyView.model.browser.select(tab)
+            return
+        }
         if literatureWindow == nil {
-            literatureWindow = LiteratureWindow { [weak self] url in
+            literatureWindow = LiteratureWindow(browser:reader.emptyView.model.browser) { [weak self] url in
                 self?.window?.makeKeyAndOrderFront(nil)
                 self?.open(url: url)
             }
@@ -658,6 +910,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             statusLabel.stringValue = "没有新论文 · \(result.skipped) 篇已经在书房"
         } else {
             statusLabel.stringValue = "已放入书房 · 新增 \(result.added) 篇" + (result.skipped > 0 ? " · \(result.skipped) 篇已在" : "")
+        }
+        if state == nil {
+            reader.emptyView.model.go(.library)
+            reader.emptyView.model.filter = .all
+            reader.emptyView.model.notice = statusLabel.stringValue
         }
     }
 
@@ -696,7 +953,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         reader.setRegionMode(on)
         regionButton.layer?.backgroundColor = on
             ? NSColor.systemOrange.withAlphaComponent(0.18).cgColor
-            : NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            : Folio.page.cgColor
         regionButton.contentTintColor = on ? .systemOrange : .secondaryLabelColor
         if on {
             statusLabel.stringValue = "在论文上拖出一个框，松手即可提问"
@@ -707,24 +964,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     @objc private func prevPage() { reader.previousPage(); updateFooter() }
     @objc private func nextPage() { reader.nextPage(); updateFooter() }
-    @objc private func zoomIn() { reader.zoom(by: 0.15); updateZoomLabel() }
-    @objc private func zoomOut() { reader.zoom(by: -0.15); updateZoomLabel() }
-    @objc private func fitWidth() { reader.fitWidth(); updateZoomLabel() }
+    private func rememberZoom(_ scale:Double?) {
+        if !reader.isShowingTranslation, var current=state {
+            current.manualScale=scale;state=current;Store.save(current)
+        }
+        updateZoomLabel()
+    }
+    @objc private func zoomIn() { reader.zoom(by: 0.15); rememberZoom(reader.pdfView.scaleFactor) }
+    @objc private func zoomOut() { reader.zoom(by: -0.15); rememberZoom(reader.pdfView.scaleFactor) }
+    @objc private func fitWidth() { reader.expandToWidth(); rememberZoom(nil) }
     @objc private func openSettings() { onOpenSettings?() }
 
     private func updateFooter() {
         guard let doc = state?.doc else {
-            pageLabel.stringValue = "—"
+            modes.total = 0
             return
         }
-        compareButton.title = reader.isShowingTranslation ? "返回原文" : "翻译 / 译文"
-        pageLabel.stringValue = (reader.isShowingTranslation ? "译文 · 原文 " : "原文 ") + "\(currentPage + 1) / \(doc.pageCount)"
+        modes.page = currentPage+1; modes.total = doc.pageCount
         Prefs.shared.lastPage = currentPage
         ShelfStore.notePage(path: doc.path, page: currentPage)
     }
 
     private func updateZoomLabel() {
-        zoomLabel.stringValue = "\(Int((reader.pdfView.scaleFactor * 100).rounded()))%"
+        modes.zoom = "\(Int((reader.pdfView.scaleFactor * 100).rounded()))%"
     }
 
     // MARK: - Selection & region
@@ -746,9 +1008,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             anchor = AskContext(kind: .selection, page: page, quote: text, rects: rects, highlightID: id)
             submit(question: "解释这段话：它在论文里起什么作用，具体在说什么？", page: page)
         case .translate:
+            if Prefs.shared.basic {
+                systemSelection?.removeFromSuperview()
+                systemSelection=SystemTranslator.start(text){[weak self] result in
+                    self?.systemSelection=nil
+                    let alert=NSAlert()
+                    alert.messageText="系统翻译"
+                    switch result {
+                    case .success(let translation):alert.informativeText=translation
+                    case .failure(let error):alert.informativeText=error.localizedDescription
+                    }
+                    if let w=self?.window {alert.beginSheetModal(for:w)}
+                }
+                return
+            }
             let id = addHighlight(page: page, rects: rects, quote: text, threadID: nil, color: .green, style: .text)
             anchor = AskContext(kind: .selection, page: page, quote: text, rects: rects, highlightID: id)
-            submit(question: "请仅翻译选中的文字。目标语言：" + Prefs.shared.translationLanguage + "。\n" + Prefs.shared.translationPrompt.replacingOccurrences(of: "【目标语言】", with: Prefs.shared.translationLanguage), page: page)
+            submit(question: "译为" + Prefs.shared.translationLanguage + "，保留公式。若只选中了术语，请解释它在本文中的含义。", page: page)
         }
     }
 
@@ -765,7 +1041,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     private func handleRegion(page: PDFPage, rect: CGRect) {
         let pageIndex = reader.currentPageIndex()
-        regionButton.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        regionButton.layer?.backgroundColor = Folio.page.cgColor
         regionButton.contentTintColor = .secondaryLabelColor
         statusLabel.stringValue = "正在识别框选内容…"
 
@@ -790,7 +1066,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                                          highlightID: highlightID)
                 self.showSidebar(true)
                 self.assistant.selectTab(0)
-                self.reader.askDock.focus(quote: "[框选 p.\(pageIndex + 1)] 图片已附上")
+                self.reader.askDock.focus(quote: Prefs.shared.usesVision ? "已附上框选图片":"仅使用框选文字和图注")
                 self.submit(question: "解释我框选的这部分（可能是图、表或公式）：它在展示什么，关键信息是什么？", page: pageIndex)
             }
         }
@@ -800,6 +1076,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     private func presentLounge() {
         lounge = LoungeStore.load()
+        reader.askDock.changePaper("")
         assistant.setDocument(nil)
         assistant.setThreads(lounge.threads)
         reader.askDock.setStreaming(false)
@@ -833,7 +1110,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     }
 
     private func submit(question: String, page: Int?, carried: Bool = false) {
-        if !carried, let paper = ShelfStore.paperToOpen(question, in: ShelfStore.loadMerged().papers) {
+        if !carried, let paper = ShelfStore.paperToOpen(question, in: ShelfStore.read().papers) {
             if state?.doc.path == paper.path {
                 submit(question: question, page: page, carried: true)
             } else {
@@ -847,29 +1124,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         let boundPath = state?.doc.path
         showSidebar(true)
         assistant.selectTab(0)
-        guard Prefs.shared.hasAPIKey else {
-            assistant.failAnswer("还没有填 API Key：点右上角 ⚙︎ 设置，粘贴 DeepSeek 的 sk- key。")
+        guard Prefs.shared.canRequest else {
+            reader.askDock.restoreDraft(question)
+            assistant.failAnswer("请在设置中填写当前服务的 Key，或选择本机 LM Studio。")
             onOpenSettings?()
             return
         }
 
-        guard !engine.isStreaming else { return }
+        guard !engine.isStreaming else {
+            statusLabel.stringValue = "当前任务尚未完成，请稍后重试"
+            reader.askDock.restoreDraft(question)
+            return
+        }
         var context = anchor ?? AskContext(kind: .general, page: loungeMode ? nil : page)
         if let jpeg = attachedJPEG {
             context.imageJPEG = jpeg
             if context.quote == nil { context.quote = "附件图片" }
         }
         let doc = state?.doc ?? ChatEngine.loungeDocument()
-        let history = loungeMode ? lounge.threads : (state?.threads ?? [])
+        if !Prefs.shared.usesVision && context.kind == .region {context.imageJPEG=nil}
+        context.evidenceMode=loungeMode ? 0:reader.askDock.evidenceMode
+        context.onlyPage = !loungeMode && reader.askDock.onlyPage
+        let history = context.onlyPage ? [] : (loungeMode ? lounge.threads : (state?.threads ?? []))
         let level = state?.readingLevel ?? .intermediate
-        let memory = loungeMode ? lounge.conversationMemory : state?.conversationMemory
+        let memory = context.onlyPage ? nil : (loungeMode ? lounge.conversationMemory : state?.conversationMemory)
 
-        let catalog = ShelfStore.catalog(of: ShelfStore.loadMerged().papers)
         var modelQuestion = question
         if carried {
             modelQuestion = "【应用已经打开左侧这篇论文。先用一句话确认已经打开，再回答用户。不要说无法打开本地文件。】\n" + question
         }
-        modelQuestion += "\n\n【书库标题，仅供决定要不要打开】\n" + catalog
         assistant.beginAnswer(page: loungeMode ? nil : page, question: question)
         reader.askDock.setStreaming(true)
         statusLabel.stringValue = ConversationContext.recentStart(history) > (memory?.coveredCount ?? 0) ? "正在整理早期交流，随后回答…" : "回答中…"
@@ -894,12 +1177,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             let stillHere = loungeMode ? self.state == nil : self.state?.doc.path == boundPath
             self.statusLabel.stringValue = ""
             self.reader.askDock.setStreaming(false)
-            self.reader.askDock.clearQuote()
-            self.reader.askDock.setAttachment(nil)
-            self.attachedJPEG = nil
             guard stillHere else { return }
             switch result {
             case let .success(answer):
+                self.reader.askDock.clearQuote()
+                self.reader.askDock.setAttachment(nil)
+                self.attachedJPEG = nil
+                self.anchor = nil
                 let parsed = ShelfStore.consumeOpens(answer)
                 let shown = parsed.text.isEmpty ? "已经按你的要求处理。" : parsed.text
                 self.assistant.finishAnswer(markdown: shown)
@@ -915,9 +1199,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                 }
             case let .failure(error):
                 let message = (error as? LLMError)?.localizedDescription ?? error.localizedDescription
+                self.reader.askDock.restoreDraft(question)
                 self.assistant.failAnswer(message)
             }
-            self.anchor = nil
         }
     }
 
@@ -939,6 +1223,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                                quote: context.quote,
                                question: question,
                                answer: answer)
+        let cited=Evidence.citationPages(answer)
+        thread.sentPassages=[:]
+        for page in cited {
+            if let parts=engine.excerpts[page] {
+                thread.sentPassages?[page]=engine.checkedQuotes[page] ?? Evidence.excerpt(parts,query:question+" "+String(answer.prefix(650)))
+            }
+        }
         if let image = context.imageJPEG, let name = Store.saveImage(image, for: state.doc.url, suffix: "jpg") {
             thread.imageFile = name
         }
@@ -967,12 +1258,27 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         Store.save(state)
         assistant.setHighlights(state.highlights)
         reader.applyHighlights(state.highlights)
+        illuminate(page,rects:rects,stroke:true)
         return highlight.id
+    }
+
+    private func illuminate(_ index:Int,rects:[CGRect],stroke:Bool) {
+        guard FolioMotion.active else {return}
+        DispatchQueue.main.asyncAfter(deadline:.now()+(stroke ? 0.01:0.14)) { [weak self] in
+            guard let pdf=self?.reader.pdfView,let page=pdf.document?.page(at:index) else {return}
+            let shapes = rects.isEmpty ? [page.bounds(for:.cropBox)]:rects
+            for rect in shapes.prefix(50) {
+                let box = pdf.convert(rect,from:page).intersection(pdf.bounds)
+                if !box.isNull { FolioMotion.illuminate(pdf,box,stroke:stroke) }
+            }
+        }
     }
 
     private func handleHighlightTap(_ id: UUID) {
         guard let state, let highlight = state.highlights.first(where: { $0.id == id }) else { return }
         reader.goTo(page: highlight.page)
+        illuminate(highlight.page,rects:highlight.rects,stroke:false)
+        showSidebar(true)
         assistant.selectTab(1)
         statusLabel.stringValue = "p.\(highlight.page + 1) 的标注"
     }
@@ -991,49 +1297,89 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     private func startTranslation(force: Bool) {
         guard let state, !state.doc.needsOCR else { return }
-        reader.requestTranslationDisplay()
-        guard state.readingLevel != nil else { assistantDidRequestReadingLevel(); return }
-        guard Prefs.shared.hasAPIKey else { reader.showTranslationError("请先在设置中填写 API Key"); return }
+        stopParallel()
+        showParallel()
+        refreshParallel()
+        guard Prefs.shared.canRequest || Prefs.shared.basic else {
+            parallelError = "请先在设置中填写 API Key"
+            refreshParallel()
+            reader.showTranslationError(parallelError)
+            return
+        }
         translator.cancel()
         translator.onPageDelta = { [weak self] page, text in
-            guard let self, let current = self.state else { return }
-            var preview = current.translations
-            preview[page] = text
-            self.reader.updateTranslations(preview)
+            guard let self else { return }
+            self.fullPage = page
+            self.fullDraft = text
+            if self.currentPage == page { self.refreshParallel(preview: text) }
         }
         translator.onPageDone = { [weak self] page, text in
             guard let self, var current = self.state else { return }
+            self.fullPage = nil
+            self.fullDraft = ""
             current.translations[page] = text
             self.state = current
             Store.save(current)
             self.reader.updateTranslations(current.translations)
-            self.reader.renderTranslationPDF()
+            self.refreshParallel()
         }
         translator.onProgress = { [weak self] done, total in
             guard let self else { return }
             self.reader.updateTranslations(self.state?.translations ?? [:])
             let completed = self.state?.translations.count ?? done
             let all = self.state?.doc.pages.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count ?? total
-            self.reader.updateTranslationProgress((completed, all))
-            self.statusLabel.stringValue = done < total ? "翻译中 \(completed)/\(all) 页" : ""
+            self.reader.updateTranslationProgress(force ? (done,total) : (completed, all))
+            if done == total && self.reader.isTranslationVisible && self.assistant.parallel.isHidden { self.reader.requestTranslationDisplay() }
+            self.statusLabel.stringValue = ""
+            self.refreshParallel()
         }
         translator.onError = { [weak self] message in
-            self?.statusLabel.stringValue = "翻译失败：\(message.prefix(60))"
+            self?.fullPage = nil
+            self?.fullDraft = ""
+            self?.parallelError = message
+            self?.fullFailed = true
+            self?.reader.showTranslationStrip()
+            self?.showParallel()
+            self?.refreshParallel()
+            self?.statusLabel.stringValue = ""
             self?.reader.showTranslationError(message)
         }
-        reader.updateTranslationProgress((0, state.doc.pageCount))
         translator.start(doc: state.doc, existing: state.translations, force: force)
     }
 
     // MARK: - Study notes
 
+    private func editNotes() {
+        guard state != nil else { return }
+        selectMode(1)
+        assistant.book.editing = true; assistant.book.tab = 0
+    }
+
+    private func exportNotes() {
+        flushNotes()
+        guard let state, let window else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = state.doc.url.deletingPathExtension().lastPathComponent + " · 笔记.md"
+        panel.beginSheetModal(for: window) { result in
+            guard result == .OK, let url = panel.url else { return }
+            var parts = ["# " + state.doc.title]
+            if let text = state.personalNotes, !text.isEmpty { parts += ["## 我的笔记", text] }
+            if let text = state.studyNotes, !text.isEmpty { parts += ["## 学习笔记", text] }
+            if !state.highlights.isEmpty { parts.append("## 标注") }
+            for mark in state.highlights { parts.append("- [p.\(mark.page + 1)] " + mark.quote) }
+            for turn in state.threads { parts += ["## [p.\(turn.page + 1)] " + turn.question, turn.answer] }
+            do { try parts.joined(separator: "\n\n").write(to: url, atomically: true, encoding: .utf8) }
+            catch { NSAlert(error: error).runModal() }
+        }
+    }
+
     private func generateStudyNotes() {
         guard let state else { return }
-        guard Prefs.shared.hasAPIKey else {
+        guard Prefs.shared.canRequest else {
             statusLabel.stringValue = "先填 API Key 才能生成笔记"
             return
         }
-        guard !assistant.isAnswering else { return }
+        guard !engine.isStreaming else { return }
         studyBuffer = ""
         assistant.setStudyGenerating(true)
         statusLabel.stringValue = "正在整理学习笔记…"
@@ -1056,7 +1402,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             case let .failure(error):
                 self.assistant.setStudyGenerating(false)
                 let message = (error as? LLMError)?.localizedDescription ?? error.localizedDescription
-                self.assistant.setStudyDraft("生成失败：" + message)
+                self.assistant.setStudyNotes(self.state?.studyNotes)
+                self.statusLabel.stringValue = "生成失败：" + message
             }
         }
     }
@@ -1066,6 +1413,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         let path = current.doc.path
         let picker = ReadingLevelWindow(title: current.doc.title, selected: current.readingLevel)
         levelPicker = picker
+        picker.onCancel = { [weak self,weak window] in
+            if let sheet = self?.levelPicker?.window { window?.endSheet(sheet) }
+            self?.levelPicker = nil
+        }
         picker.onSelect = { [weak self] level in
             guard let self, var value = self.state, value.doc.path == path else { return }
             value.readingLevel = level
@@ -1136,7 +1487,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     func assistantDidStop() {
         engine.cancel()
         reader.askDock.setStreaming(false)
-        assistant.finishAnswer(markdown: studyBuffer.isEmpty ? "（已停止）" : studyBuffer)
+        assistant.stopAnswer()
+        statusLabel.stringValue = "已停止"
+        anchor = nil
+        reader.askDock.clearQuote()
     }
 
     func assistantDidRequestSettings() { onOpenSettings?() }
@@ -1157,7 +1511,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     func assistantDidOpenHighlight(_ id: UUID) { handleHighlightTap(id) }
 
     func assistantDidJumpToPage(_ page: Int) {
+        guard let doc = state?.doc, doc.pages.indices.contains(page) else { statusLabel.stringValue = "引用页码超出原文范围"; return }
+        if reader.isShowingTranslation { reader.setTranslationVisible(false) }
         reader.goTo(page: page)
+        illuminate(page,rects:[],stroke:false)
         currentPage = page
         updateFooter()
     }
@@ -1180,10 +1537,140 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         handleRegion(page: pdfPage, rect: rect)
     }
 
-    func debugSelectTab(_ index: Int) { assistant.selectTab(index) }
+
+    func debugSelectTab(_ index: Int) { selectMode(index) }
+    #if STUDIO_TEST
+    func previewRoute(_ key:String) {
+        switch key {
+        case "raw44","ask44":
+            guard let doc=state?.doc else {return}
+            let page=key == "raw44" ? 4:3
+            reader.goTo(page:page)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                guard let hit=PaperFigures.locate(doc.url,page:page,includeTables:true).values.first else {return}
+                self.reader.onVisual?(page,CGPoint(x:hit.0.midX,y:hit.0.midY))
+                if key == "ask44" {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+1.4) {
+                        (self.assistant.parallel.openPanel?.contentView as? RichTranscript)?.previewOpen(".visualTools .solid")
+                    }
+                }
+            }
+        case "draft44":
+            guard Store.root.path.hasPrefix("/tmp/"),let current=state else {return}
+            reader.askDock.restoreDraft("草稿恢复测试")
+            zoomIn()
+            let scale=reader.pdfView.scaleFactor
+            showLibrary()
+            apply(doc:current.doc,cached:Store.load(for:current.doc.url))
+            selectMode(0)
+            assert(state?.manualScale==scale)
+        case "open44":
+            if let first=reader.emptyView.model.index.papers.first { reader.emptyView.model.open(first) }
+        case "quick44": quickFind("CLCD")
+        case "gallery45","spin45":
+            let home=reader.emptyView.model
+            home.spatial=true;home.go(.library)
+            if key=="spin45" {DispatchQueue.main.asyncAfter(deadline:.now()+1.25){home.volumeID=home.index.papers.last?.id ?? ""}}
+        case "fig645","fig545":
+            reader.goTo(page:8);currentPage=8;selectMode(2)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.3) {
+                self.assistant.parallel.previewOpen(key=="fig645" ? ".figure:last-of-type":".figure")
+            }
+        case "sources45":
+            selectMode(0)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.3){self.assistant.previewSources()}
+        case "answer45": selectMode(0)
+        case "covers44": reader.emptyView.model.spatial=false; reader.emptyView.model.go(.library);reader.emptyView.model.grid=true
+        case "return44": showLibrary()
+        case "library": reader.emptyView.model.go(.library)
+        case "search": reader.emptyView.model.search("study")
+        case "research": reader.emptyView.model.go(.research)
+        case "studio0","studio1","studio2","studio3","studio4","cell46","jump46":
+            let home=reader.emptyView.model
+            home.go(.research)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.35){
+                let page=key.hasSuffix("46") ? "2":String(key.suffix(1))
+                home.studio.web.evaluateJavaScript("p=projects[0];move("+page+");null")
+                if key.hasSuffix("46") {
+                    home.studio.web.evaluateJavaScript("document.querySelector('td button').click();null")
+                    if key=="jump46" {
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { home.studio.web.evaluateJavaScript("document.querySelector('dialog .primary').click();null") }
+                    }
+                }
+            }
+        case "long43": reader.askDock.restoreDraft("为什么作者选择这几种分类？请结合图表说明它们在不同年份的精度变化，尤其是水体和湿地。")
+        case "scope43": reader.askDock.showScope()
+        case "model43": reader.askDock.showModels()
+        case "form42":
+            let home = reader.emptyView.model
+            home.go(.library)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.25) {home.edit()}
+        case "shelf42":
+            let home = reader.emptyView.model
+            home.go(.library)
+            guard Store.root.path == "/tmp/n42",let p = home.index.papers.first else {return}
+            let shelf = home.index.collections.first ?? ShelfStore.createCollection(named:"土壤保持")!
+            home.file(p,in:shelf,included:true)
+            home.reload()
+            assert(ShelfStore.query(home.index.papers,text:"",filter:.collection(shelf.id)).contains(where:{$0.id == p.id}))
+            Debug.log("PASS shelf42")
+        case "clips42": selectMode(1); assistant.book.tab = 1
+        case "table42","figure42":
+            selectMode(2)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.4) { self.assistant.parallel.previewOpen(key == "table42" ? ".wide":".figure") }
+        case "notebook41":
+            guard let current = state, Store.root.path.hasPrefix("/tmp/") else { return }
+            let original = current.personalNotes ?? ""
+            assistant.book.append("本机保存测试")
+            flushNotes()
+            assert(Store.load(for:current.doc.url)?.personalNotes?.hasSuffix("本机保存测试") == true)
+            showLibrary()
+            apply(doc:current.doc,cached:Store.load(for:current.doc.url))
+            assert(assistant.book.text.hasSuffix("本机保存测试"))
+            assistant.book.update(original)
+            selectMode(1)
+            Debug.log("PASS notebook restore")
+        case "bottom41":
+            selectMode(2)
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.assistant.parallel.previewEnd() }
+        case "depth41": assistantDidRequestReadingLevel()
+        case "night41":
+            window?.appearance = NSAppearance(named:.darkAqua)
+            window?.setContentSize(NSSize(width:900,height:600))
+        case "find41":
+            discover()
+            let browser = reader.emptyView.model.browser
+            browser.query = "attention is all you need"
+            browser.search()
+        case "discover": discover()
+        case "lounge": performReading("lounge")
+        case "roundtrip":
+            let home = reader.emptyView.model
+            home.search("land")
+            debugGoToPage(4)
+            for i in [2,0,1,-1] {
+                selectMode(i)
+                assert(modes.selected == i)
+                assert(reader.askDock.isHidden == (i != 0))
+                assert(reader.currentPageIndex() == 4)
+            }
+            showLibrary()
+            assert(home.route == .library && home.query == "land")
+            Debug.log("PASS native mode roundtrip")
+        case "switch":
+            for i in [2,0,1,-1] { selectMode(i) }
+            showLibrary()
+        case "small": window?.setContentSize(NSSize(width:900,height:600))
+        default: break
+        }
+    }
+    #endif
 
     func debugGoToPage(_ page: Int) {
+        guard let doc = state?.doc, doc.pages.indices.contains(page) else { statusLabel.stringValue = "引用页码超出原文范围"; return }
+        if reader.isShowingTranslation { reader.setTranslationVisible(false) }
         reader.goTo(page: page)
+        illuminate(page,rects:[],stroke:false)
         currentPage = page
         updateFooter()
     }
@@ -1195,23 +1682,42 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     func debugGenerateStudyNotes() { generateStudyNotes() }
 
     func keyDidLoad() {
-        if !Prefs.shared.hasAPIKey {
-            statusLabel.stringValue = "还没有 API Key：点右上角 ⚙︎ 填写"
+        if !Prefs.shared.canRequest {
+            statusLabel.stringValue = Prefs.shared.basic ? "基础模式 · ⌘K 本机搜索 · 系统翻译":"请按 ⌘, 配置模型密钥"
         } else if statusLabel.stringValue.contains("API Key") {
             statusLabel.stringValue = ""
         }
-        settingsDidChange()
+        reader.askDock.refreshModelChip()
     }
 
     func settingsDidChange() {
+        reader.emptyView.model.studio.refreshMode()
         reader.askDock.refreshModelChip()
+        if engine.isStreaming {
+            engine.cancel()
+            if assistant.isAnswering { assistantDidStop() }
+            else { assistant.setStudyNotes(state?.studyNotes) }
+        }
+        if translator.isRunning || pageTranslator.isRunning {
+            translator.cancel()
+            stopParallel()
+            reader.updateTranslations(state?.translations ?? [:])
+            reader.updateTranslationProgress(nil)
+            refreshParallel()
+            statusLabel.stringValue = "设置已变更，翻译已暂停"
+        }
+        parallelError = ""
+        fullFailed = false
+        refreshParallel()
         if var current = state, current.translationTarget != Prefs.shared.translationCacheKey {
             translator.cancel()
+            stopParallel()
             selectTranslationCache(&current)
             state = current
             Store.save(current)
             reader.configureTranslations(doc: current.doc, translations: current.translations, currentPage: currentPage)
             reader.updateTranslationProgress(nil)
+            refreshParallel()
         }
 
     }
@@ -1240,7 +1746,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
     }
 
     func toggleRegionFromMenu() { toggleRegion() }
-    func showTranslationFromMenu() { toggleCompare() }
+    func showTranslationFromMenu() { showParallel() }
     func toggleSidebarFromMenu() { toggleSidebar() }
     func zoomInFromMenu() { zoomIn() }
     func zoomOutFromMenu() { zoomOut() }
@@ -1251,24 +1757,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
         let levels = ReadingLevel.allCases
         guard index >= 0, index < levels.count else { return }
         picker.select(levels[index])
-    }
-
-    /// Full-window title card. Skipped for snapshots, file opens, and `PAPER_COMPANION_NO_SPLASH=1`.
-    func presentLaunchSplash() {
-        guard LaunchSplashView.shouldPlay, launchSplash == nil, let root = window?.contentView else { return }
-        let splash = LaunchSplashView(frame: root.bounds)
-        splash.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(splash)
-        NSLayoutConstraint.activate([
-            splash.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            splash.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            splash.topAnchor.constraint(equalTo: root.topAnchor),
-            splash.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
-        launchSplash = splash
-        splash.onFinished = { [weak self] in self?.launchSplash = nil }
-        root.layoutSubtreeIfNeeded()
-        splash.play()
     }
 
     func snapshotChat(to path: String, completion: @escaping () -> Void) { assistant.snapshotChat(to: URL(fileURLWithPath: path), completion: completion) }
@@ -1284,7 +1772,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             window?.display()
         }
-        if (args.contains("--frames") || args.contains("--focus-composer")), let window, window.windowNumber > 0 {
+        let targetWindow = reader.askDock.panelWindow ?? NSApp.modalWindow ?? (args.contains("--review") ? (reviewWindow ?? window) : (assistant.parallel.openPanel ?? window))
+        if (args.contains("--native-preview") || args.contains("--frames") || args.contains("--focus-composer") || args.contains("--review")), let window = targetWindow, window.windowNumber > 0 {
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
@@ -1296,7 +1785,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
                 return
             }
         }
-        let selectedWindow = args.contains("--snapshot-level") ? levelPicker?.window : window
+        let selectedWindow = args.contains("--review") ? (reviewWindow ?? window) : (args.contains("--snapshot-level") ? levelPicker?.window : window)
         guard let view = selectedWindow?.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -1310,18 +1799,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Assistan
 
     func windowDidResize(_ notification: Notification) {
 
+        if sidebarVisible { assistantWidth.constant = min(560, max(352, (window?.frame.width ?? 1200) * 0.38)) }
         reader.refitIfNeeded()
     }
 
     func windowWillClose(_ notification: Notification) {
+        flushNotes()
         engine.cancel()
         translator.cancel()
+        stopParallel()
     }
 }
 
 // MARK: - Root drop target
 
 final class DropRootView: NSView {
+    var onAppearance:(()->Void)?
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance { onAppearance?() }
+    }
     var onDropFile: ((URL) -> Void)?
 
     override init(frame frameRect: NSRect) {

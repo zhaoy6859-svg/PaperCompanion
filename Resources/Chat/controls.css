@@ -1,0 +1,27 @@
+/* Keep native keyboard and VoiceOver behavior, replace the system chrome. */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:transparent;border:2px solid transparent;border-radius:8px;background-clip:padding-box}
+:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--accent) 42%,transparent)}
+::-webkit-scrollbar-thumb:hover{background-color:var(--accent)}
+select{
+ -webkit-appearance:none;appearance:none;padding:10px 36px 10px 13px;line-height:20px;
+ background:linear-gradient(45deg,transparent 45%,var(--accent) 45% 65%,transparent 65%) right 19px center/6px 6px no-repeat,
+ linear-gradient(-45deg,transparent 45%,var(--accent) 45% 65%,transparent 65%) right 14px center/6px 6px no-repeat,var(--page);
+ border:1px solid var(--edge);border-radius:14px;box-shadow:0 2px 7px #4e330809
+}
+select:focus-visible,.requirement input:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+dialog:has(.limits){width:min(610px,97%);max-height:97vh;padding:18px 24px}
+.limits{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px 12px}
+.limits label{font-size:13px;font-weight:500}
+.limits input:not([type=checkbox]),.limits select{height:40px;border:1px solid var(--edge);border-radius:13px;font-size:14px}
+.limits input:not([type=checkbox]){background:var(--page);box-shadow:0 2px 7px #4e330809}
+.limits .requirement{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;cursor:pointer;padding:11px 2px 0;border-top:1px solid var(--edge)}
+.requirement input[type=checkbox]{appearance:none;-webkit-appearance:none;cursor:pointer;border:1px solid var(--edge);background:color-mix(in srgb,var(--glow) 23%,var(--page));width:36px;height:22px;border-radius:16px;padding:2px;margin:0}
+.requirement input:before{display:block;content:"";background:white;border-radius:50%;width:16px;height:16px;box-shadow:0 1px 4px #54381355;transition:transform .16s}
+.requirement input:checked{background:#28615f}
+.requirement input:checked:before{transform:translateX(14px)}
+.route .settings,.choice{background:var(--page);box-shadow:inset 0 0 0 1px var(--edge),0 3px 12px #63421108}
+@media(max-width:600px){.limits{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.requirement input:before{transition:none}}
+.readingTray:not([hidden]),.records,.question,.translationError{background:color-mix(in srgb,var(--glow) 13%,var(--page))}
