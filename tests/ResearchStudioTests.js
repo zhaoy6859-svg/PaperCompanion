@@ -32,6 +32,17 @@ vm.runInNewContext(fs.readFileSync('Resources/Chat/studio-core.js','utf8')+Strin
  p.filters={'起始年':'2018'};a.date='1999';assert(!allowed(a,p));assert(allowed(b,p));
  p.strict=true;assert(!allowed(b,p));p.filters={};
  console.log('PASS: DOI, relation, year, unknown, chunk coverage, quote, units, source binding');
+ const legacy={id:'old',n:5,title:'old',complete:true,kind:'摘要',summary:'saved',cells:{old:1},pdfs:['https://example.org/a.pdf']};
+ assert(retryFullText(legacy));
+ const original=p.report={saved:true};
+ globalThis.respond=m=>{assert.equal(m.op,'read');throw Error('全文来源 返回 HTTP 503')};
+ await extract(legacy);
+ assert.equal(legacy.cells.old,1);assert.equal(p.report,original);assert.match(legacy.problem,/503/);
+ globalThis.respond=m=>m.op==='read'?[quote]:'{"cells":[]}';
+ await extract(legacy);
+ assert.equal(legacy.kind,'原文');assert(!retryFullText(legacy));assert(!legacy.problem);
+ assert(!legacy.cells.old);assert.equal(p.report,null);
+ console.log('PASS: retry saved abstracts, preserve failed reads, invalidate stale report on upgrade');
  let calls=0;
  globalThis.respond=m=>{
   if(m.op==='read')return [quote];

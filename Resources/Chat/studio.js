@@ -221,7 +221,7 @@ function deep(){
 async function study(withReport){
  const chosen=p.rows.filter(r=>r.sel);
  if(!chosen.length){p.resume='';throw Error('没有合适的自动候选，请勾选论文或从书房添加')}
- for(const r of chosen){if(!r.complete){p.report=null;await extract(r)}check()}
+ for(const r of chosen){if(!r.complete){p.report=null;await extract(r)}else if(retryFullText(r))await extract(r);check()}
  p.stage=2;
  if(withReport){
   if(p.mode===2&&(!p.run.length||!chosen.some(r=>!r.local&&r.complete))){p.resume='';throw Error('尚未获得联网证据，请补充外部材料后再求证')}
@@ -262,7 +262,7 @@ function results(){
  const r=current;
  const commands=line(txt('S'+r.n+'    /    '+material(r),'tag'),space());
  if(r.source)commands.append(btn('来源 ↗',()=>call('link',r.source),'link'));
- if(r.local||r.pdfs?.length)commands.append(action('book','阅读全文',()=>jump(r),'glass'));
+ if(r.local||r.pdfs?.length)commands.append(action('book',r.openFailure?'重试全文':'阅读全文',()=>jump(r),'glass'));
  panel.append(commands,el('h2','',r.title),el('p','hint',[r.authors?.slice(0,3).join(' · '),r.venue,r.date].filter(Boolean).join('　')));
  if(r.screen){
   const score=el('span','score',txt(r.screen.score));score.style.setProperty('--score',r.screen.score+'%');
@@ -270,7 +270,11 @@ function results(){
    el('div','insight',el('h3','','可以借鉴'),el('p','',r.screen.use)),
    el('div','insight',el('h3','','材料局限'),el('p','',r.screen.lack)))
  }
- if(r.problem)panel.append(el('p','tag',r.problem));
+ if(r.openFailure){
+  panel.append(el('p','tag',r.openFailure));
+  if(r.source)panel.append(btn('在浏览器查看来源 ↗',()=>call('link',r.source),'link'));
+ }
+ else if(r.problem)panel.append(el('p','tag',accessMessage(r,r.problem)));
  if(r.summary)panel.append(details('原文摘要',el('p','abstract',r.summary)));
  const tags=checks(r,p).map(([k,v])=>el('p','hint',k+' · '+v+'　'+(v==='未知'?'':r.screen?.filters?.[k]?.quote||'')));
  if(tags.length)panel.append(details('限定依据',...tags));
@@ -279,7 +283,13 @@ function results(){
 
 function jump(r,c){
  close();if(c?.page===0)return call('link',r.source);
- return run(async()=>{status('打开原文…');await call('jump',fileKey(r),{page:Math.max(0,(c?.page||1)-1),quote:c?.quote||''});notice=''})
+ return run(async()=>{status('打开原文…');
+  try{
+   await call('jump',fileKey(r),{page:Math.max(0,(c?.page||1)-1),quote:c?.quote||''});
+   delete r.openFailure;if(r.kind==='摘要')delete r.problem;notice='';
+  }catch(e){
+   check();r.openFailure=accessMessage(r,e.message);notice=p.stage===1?'':r.openFailure
+  }})
 }
 function show(r,c){
  const paragraphs=[c,...(c.others||[])].map(item=>el('section','',line(txt(item.value,'grow'),btn(item.page?'第 '+item.page+' 页 · 定位原文 ↗':'摘要 · 查看来源 ↗',()=>jump(r,item),'primary')),el('blockquote','',item.quote)));
@@ -304,7 +314,7 @@ function matrix(){
  for(const r of rows){
   const title=btn(el('span','paperInner',volume(r),el('span','grow',el('strong','',r.title),hint((r.done||0)+' / '+(r.total||'–')+' 段 · '+material(r)))),()=>{
    activePaper=r.n;listMode=1;move(1)
-  },'browse');title.title=r.title+' · '+(r.problem||'拦截 '+(r.invalid||0)+' 项');
+  },'browse');title.title=r.title+' · '+(accessMessage(r,r.problem)||'拦截 '+(r.invalid||0)+' 项');
   top.append(el('th','',title))
  }
  t.append(el('thead','',top));
@@ -313,7 +323,7 @@ function matrix(){
   const tr=el('tr','',el('th','',el('span','index',String(i+1).padStart(2,'0')),txt(k)));
   for(const r of rows){
    const c=r.cells?.[k];
-   const cell=c?btn(el('span','',c.value,el('small','',(c.page?'第 '+c.page+' 页 ↗':'摘要 ↗')+(c.others?.length?' · 另 '+c.others.length+' 条':''))),()=>show(r,c),'evidenceCell'):hint(r.complete?'未匹配':r.problem||'待提取');
+   const cell=c?btn(el('span','',c.value,el('small','',(c.page?'第 '+c.page+' 页 ↗':'摘要 ↗')+(c.others?.length?' · 另 '+c.others.length+' 条':''))),()=>show(r,c),'evidenceCell'):hint(r.complete?'未匹配':accessMessage(r,r.problem)||'待提取');
    tr.append(el('td','',cell))
   }body.append(tr)
  });

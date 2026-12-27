@@ -10,6 +10,11 @@ import WebKit
     window.webkit={messageHandlers:{research:{postMessage:async m=>{
       if(m.op==='info')return {papers:[],model:'fixture',ready:true};
       if(m.op==='load')return '[]';
+      if(m.op==='jump'){
+        window.requested=JSON.parse(m.value);
+        if(window.offline)throw Error('全文来源 返回 HTTP 503');
+        return true;
+      }
       if(m.op==='save')window.saved=m.value;
       if(m.op==='stop'){window.halt?.();return true}
       if(m.op==='query')return new Promise((resolve,reject)=>window.halt=()=>reject(Error('paused')));
@@ -53,6 +58,17 @@ import WebKit
     close();move(3);ensure(document.querySelector('canvas'),'graph');
     p.report={mode:0,time:'now',model:'test',extra:[],claims:[{text:'test',ids:['S1E1']}],gaps:[],edges:[],used:1,total:1,rejected:0};
     move(4);ensure(markdownReport().includes('[S1E1]')&&markdownReport().includes('Study area is China'),'export');
+    const remote=add(p,{title:'remote',id:'online',sel:true,pdfs:['https://example.org/paper.pdf'],source:'https://example.org'});
+    activePaper=remote.n;move(1);
+    const clickTitle=async label=>{
+      [...main.querySelectorAll('button')].find(b=>b.textContent.includes(label)).click();
+      await delay();
+    };
+    window.offline=true;await clickTitle('阅读全文');
+    ensure(window.requested.zoteroType==='journalArticle'&&window.requested.id==='online','remote metadata');
+    ensure(main.innerText.includes('503')&&main.innerText.includes('浏览器查看来源'),'publisher fallback');
+    window.offline=false;await clickTitle('重试全文');
+    ensure(!remote.openFailure&&!main.innerText.includes('503')&&!busy,'recovery');
     return true
     """#
     web.callAsyncJavaScript(js,arguments:[:],in:nil,in:.page){ result in

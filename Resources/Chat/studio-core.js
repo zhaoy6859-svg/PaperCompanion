@@ -182,20 +182,33 @@ async function verifyCells(r){
  r.cells={...r.cells,...verified};r.complete=true;r.checked=true;r.candidateCount=candidates.length;
  delete r.candidates;
 }
-function fileKey(r){return r.local?r.id:JSON.stringify({id:r.id,title:r.title,authors:r.authors||[],date:r.date||'',doi:r.doi||'',pdfs:r.pdfs||[],source:r.source})}
+function fileKey(r){return r.local?r.id:JSON.stringify({id:r.id,title:r.title,authors:r.authors||[],date:r.date||'',doi:r.doi||'',pdfs:r.pdfs||[],source:r.source,zoteroType:r.zoteroType||'journalArticle'})}
+function retryFullText(r){
+ return !!(r.complete&&r.kind==='摘要'&&(r.local||r.pdfs?.length));
+}
+function accessMessage(r,error){
+ const code=String(error).match(/HTTP (\d{3})/)?.[1];
+ if(code)return '全文来源暂时无法访问（HTTP '+code+'）'+(r.source?'，可点「来源」查看出版社页面。':'，请稍后重试。');
+ if(/missing|couldn.t be read|缺少数据/i.test(error))return '全文尚未载入，请重新打开或提取证据。';
+ return error;
+}
 async function extract(r){
  status('载入 · S'+r.n+' '+r.title);
  let chunks,kind;
  try{
   if(!r.local&&!r.pdfs?.length)throw Error('未提供开放全文');
   const pages=await call('read',fileKey(r));check();
+  delete r.openFailure;delete r.problem;
   r.pages=pages.length;chunks=packets(pages,info.local?5400:19500);kind='原文';
  }catch(e){
-  check();r.problem=e.message;
+  check();delete r.openFailure;r.problem=accessMessage(r,e.message);
+  if(retryFullText(r))return; // Keep verified abstract cells if the source is still unavailable.
   if(!r.summary){note('S'+r.n+' · '+e.message);return}
   chunks=[{0:r.summary}];kind='摘要';
  }
- if(r.kind!==kind){r.done=0;r.cells={};r.invalid=0;r.kind=kind;r.candidates=[]}
+ if(r.kind!==kind){
+  if(r.complete)p.report=null;
+  r.complete=false;r.checked=false;r.done=0;r.cells={};r.invalid=0;r.kind=kind;r.candidates=[]}
  const shape=chunks.map(x=>Object.values(x).map(y=>y.length).join('-')).join('/');
  if(r.layout&&r.layout!==shape){r.done=0;r.candidates=[];r.invalid=0}
  r.layout=shape;r.total=chunks.length;r.cells||={};

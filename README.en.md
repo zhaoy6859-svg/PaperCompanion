@@ -12,15 +12,15 @@
 
 A PDF reader and research studio for Mac
 
-<a href="https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.0/PaperCompanion-5.0.0.dmg"><img src="docs/showcase/get-en.svg" alt="Get for Mac"></a>　<a href="docs/showcase/Foliara.mp4"><img src="docs/showcase/play-en.svg" alt="Watch the 30-second tour"></a>
+<a href="https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.1/PaperCompanion-5.0.1.dmg"><img src="docs/showcase/get-en.svg" alt="Get for Mac"></a>　<a href="docs/showcase/Foliara.mp4"><img src="docs/showcase/play-en.svg" alt="Watch the 30-second tour"></a>
 
-**5.0**　·　Apple silicon Macs only　·　macOS 13.3+　·　Chinese interface
+**5.0.1**　·　Apple silicon Macs only　·　macOS 13.3+　·　Chinese interface
 
 Free and open source　 · 　Built-in Qwen3 0.6B　 · 　No account, subscription or API key required
 
 [![Browse the 3D library and enter Research Studio](docs/showcase/preview.gif)](docs/showcase/Foliara.mp4)
 
-[Install and verify](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.0)　 · 　[Guide in Chinese](docs/STUDIO.md)　 · 　[Release notes](https://github.com/zhaoy6859-svg/PaperCompanion/releases)
+[Install and verify](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.1)　 · 　[Guide in Chinese](docs/STUDIO.md)　 · 　[Release notes](https://github.com/zhaoy6859-svg/PaperCompanion/releases)
 
 </div>
 
@@ -70,7 +70,7 @@ Switch anytime in **Foliara → 运行模式**. Your library, notes and projects
 
 ## Install
 
-1. [Download the DMG](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.0/PaperCompanion-5.0.0.dmg) and drag Foliara into Applications. A ZIP and SHA-256 checksums are on the [release page](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.0).
+1. [Download the DMG](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.1/PaperCompanion-5.0.1.dmg) and drag Foliara into Applications. A ZIP and SHA-256 checksums are on the [release page](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.1).
 2. This build is ad hoc signed and has not been notarized by Apple. If macOS blocks the first launch, verify the source and checksum before choosing **Open Anyway** in **System Settings → Privacy & Security**.
 3. Typeset PDF export requires XeLaTeX. Reading, side-by-side translation and questions work without TeX.
 

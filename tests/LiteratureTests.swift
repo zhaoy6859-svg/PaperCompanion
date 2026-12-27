@@ -1,8 +1,21 @@
 import Foundation
 import SQLite3
+import JavaScriptCore
 
 @main struct LiteratureTests {
     static func main() async throws {
+        // Exercise the actual WebKit payload against the native Codable contract.
+        let js = JSContext()!
+        js.evaluateScript(try String(contentsOfFile:"Resources/Chat/studio-core.js", encoding:.utf8))
+        for kind in ["", "preprint"] {
+            let value = js.evaluateScript("fileKey({id:'w1',title:'Paper',pdfs:['https://example.org/a.pdf'],zoteroType:'\(kind)'})")!.toString()!
+            let decoded = try JSONDecoder().decode(LiteratureItem.self,from:Data(value.utf8))
+            precondition(decoded.zoteroType == (kind.isEmpty ? "journalArticle" : kind))
+            precondition(decoded.pdfs.first?.host == "example.org")
+        }
+        let local = js.evaluateScript("fileKey({local:true,id:'library-id'})")!.toString()
+        precondition(local == "library-id")
+        print("PASS: Studio remote, legacy and local full-text payloads")
         let fm = FileManager.default
         let fixture = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: fixture, withIntermediateDirectories: true)

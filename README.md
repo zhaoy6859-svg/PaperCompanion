@@ -12,15 +12,15 @@
 
 为 Mac 打造的论文阅读器与研究工作台
 
-<a href="https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.0/PaperCompanion-5.0.0.dmg"><img src="docs/showcase/get-zh.svg" alt="下载 Mac 版"></a>　<a href="docs/showcase/Foliara.mp4"><img src="docs/showcase/play-zh.svg" alt="观看 30 秒演示"></a>
+<a href="https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.1/PaperCompanion-5.0.1.dmg"><img src="docs/showcase/get-zh.svg" alt="下载 Mac 版"></a>　<a href="docs/showcase/Foliara.mp4"><img src="docs/showcase/play-zh.svg" alt="观看 30 秒演示"></a>
 
-**5.0**　·　仅限 Apple 芯片 Mac　·　macOS 13.3+　·　中文界面
+**5.0.1**　·　仅限 Apple 芯片 Mac　·　macOS 13.3+　·　中文界面
 
 免费开源　 · 　内置 Qwen3 0.6B　 · 　无需账号、订阅或 API Key
 
 [![转动立体书架，进入研究工作台](docs/showcase/preview.gif)](docs/showcase/Foliara.mp4)
 
-[安装与校验](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.0)　 · 　[使用指南](docs/STUDIO.md)　 · 　[更新记录](https://github.com/zhaoy6859-svg/PaperCompanion/releases)
+[安装与校验](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.1)　 · 　[使用指南](docs/STUDIO.md)　 · 　[更新记录](https://github.com/zhaoy6859-svg/PaperCompanion/releases)
 
 </div>
 
@@ -70,7 +70,7 @@
 
 ## 安装
 
-1. [下载 DMG](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.0/PaperCompanion-5.0.0.dmg)，将 Foliara 拖入「应用程序」。也可在[发布页](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.0)下载 ZIP 与 SHA-256 校验文件。
+1. [下载 DMG](https://github.com/zhaoy6859-svg/PaperCompanion/releases/download/v5.0.1/PaperCompanion-5.0.1.dmg)，将 Foliara 拖入「应用程序」。也可在[发布页](https://github.com/zhaoy6859-svg/PaperCompanion/releases/tag/v5.0.1)下载 ZIP 与 SHA-256 校验文件。
 2. 此版本采用本机临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」中选择「仍要打开」。
 3. 如需导出排版译文 PDF，请另装 XeLaTeX。阅读、双语对照与问答无需安装 TeX。
 
